@@ -34,7 +34,7 @@ labels/train/yard/truck.txt
 
 The boat label, train and validation lists and class map remained byte-identical. For both images the source commit and both published commits resolved to the original MinIO bytes and the same `s3://originals/immutable/<relative path>`. The verified truck address was `s3://originals/immutable/yard/truck.jpg`. Repeating fill after the edit took 13.73 seconds and returned the same job and baseline. Restart with retained volumes took 44.31 seconds and the verifier printed the same two commits.
 
-The shipped presentation embeds captures of that live job, export dialog and lakeFS file diff. The editable PPTX passed Office XML validation and includes five nonempty Russian notes pages. LibreOffice Impress opened the file in a container with networking disabled and exported its five slides directly to PDF. All five PDF pages were rendered and inspected. The extracted text bounds lie within each page.
+The shipped presentation embeds the corresponding screens from the closed source-image rehearsal documented below. The editable PPTX passed Office XML validation and includes five nonempty Russian notes pages. LibreOffice Impress opened the file in a container with networking disabled and exported its five slides directly to PDF. All five PDF pages were rendered and inspected. The extracted text bounds lie within each page.
 
 ## Reset, interrupted fill and the prebuilt path
 
@@ -103,4 +103,44 @@ A further fresh nine-digest startup tested the restricted blockstore from reposi
 
 The shipped Dockerfiles at `71070efddf84491967306056409d1015d5fa65d9` passed `demo/stand.sh build` together in 688.88 seconds with the shared daemon and existing caches. The server's checks ran with networking disabled and its result was `sha256:234cee515282941e79d5ceb7e93ef56427c93af64f35319cf932dc026b884e72`. Webpack compiled with a disabled build-step network after the immutable Yarn install. Its UI image was `sha256:59cdb0875447d8b5e3acef3a536ee5bf3dcf13fd70b3ec421a62d4986cecd276`.
 
-With those exact images and fresh volumes, startup took 102.31 seconds and fill took 62.91 seconds. The real browser export and verifier passed for `df81b1aa6891581ec83fbde6fff4a9cef30f60fafd38718997e92565987b2782` → `6dc5375b39778d97f56528d0623f8e7e49c8034f0896738336d212c6f8cf7c21`. After publication, a further saved CVAT edit moved the left edge to 112.3 pixels. Repeating fill left the unpublished rectangle's four coordinates identical, including the new left edge. The presenter project was then restarted on these images with its original editable baseline.
+With those exact images and fresh volumes, startup took 102.31 seconds and fill took 62.91 seconds. The real browser export and verifier passed for `df81b1aa6891581ec83fbde6fff4a9cef30f60fafd38718997e92565987b2782` → `6dc5375b39778d97f56528d0623f8e7e49c8034f0896738336d212c6f8cf7c21`. After publication, a further saved CVAT edit moved the left edge to 112.3 pixels. Repeating fill left the unpublished rectangle's four coordinates identical, including the new left edge. The presenter project was then restarted on these images with its original editable baseline. The UI container was recreated explicitly. Docker inspection confirmed both running image IDs, the UI returned HTTP 200, and the jobs API still reported the original editable rectangle.
+
+## Closed source build and two browser publications
+
+A separate Linux/amd64 Docker-in-Docker engine, CLI host and Chromium browser shared an isolated test perimeter. The nested host had no public route. A connection to public IP 1.1.1.1:80 failed. A registry served the build bases and runtime images at `172.29.239.11:5000`. The approved HTTPS dependency mirror at `mirror.test:8443` (`172.29.239.10`) used a private CA. It served Debian and security, PyPI, the Cargo sparse index and crate payloads, Go modules, npm/Corepack/Yarn, and GitHub source archives. These were controlled test mirrors. The mirror infrastructure could fetch dependencies upstream. This run exercised the private CA. It did not test each package manager against a credential-enforcing mirror.
+
+The first empty-cache snapshot at 20:13:03 UTC showed zero images, containers, volumes and build cache. The source snapshot was `7fa933635014eeb42a18c1e08d522055e8baa7f2`. The server dependency build and export succeeded. During image verification, runc rejected the nested daemon's threaded cgroup. The operator restarted the nested daemon with its stock Docker-in-Docker wrapper and retained its build cache. At 20:28:46 UTC the build resumed at `49768dee7`, which includes the narrower Cargo secret scope and network-disabled webpack step. Both images and their checks completed at 20:37:28 UTC, 24 minutes 25 seconds after the initial start, including the repair. The original CPU limits remained enabled. This evidence covers a cold start with a cached resume across two revisions.
+
+| Built image | Exported digest |
+| --- | --- |
+| Fork server, platform manifest | `sha256:93ca27d1c46fdf908c794224356e11c2c52f39912f8ce63abd70a239fa9b3435` |
+| Fork UI, image index | `sha256:22c7d8d983c5c36e0021fb838ab606d94e757292f89109bf9d0a98999d9d7d34` |
+
+The packet observer counted outbound IPv4 destinations on the nested host's outer interface. It observed the HTTPS package mirror on TCP 8443, the image registry on TCP 5000 and internal DNS at `172.29.239.53` on UDP 53. The trace covers that interface. It does not measure traffic on the mirror's upstream interface or other workloads on the enclosing workstation. A separate invalid configuration returned both `BASE_IMAGE: unapproved host typo.test` and `PIP_INDEX is empty`. The shared-host strace above independently verifies rejection before a network syscall.
+
+Inside the isolated CLI host, the source run used these entrypoints with Compose 5.8.0. Preflight printed all nine effective runtime references in the private registry.
+
+```sh
+export DEMO_ENV_FILE=/rehearsal/site.env
+demo/stand.sh build
+demo/stand.sh preflight
+demo/stand.sh up
+demo/fill.sh
+# In Chromium, resize and save, complete acceptance and publish the individual YOLO files.
+demo/verify.sh
+```
+
+A second project exercised the prebuilt path using `/rehearsal/ready-images.env`, nine independent runtime references in the private registry, and no build-only settings. It used the same preflight, up, fill, browser and verify sequence. The fork images for this path were staged separately as `:prebuilt`.
+
+| Closed project | Start to usable stand, UTC | Fill | Browser through verifier | Baseline → second publication |
+| --- | --- | --- | --- | --- |
+| Source images | 20:37:32–20:38:12 (40 s) | 23 s | 16 s | `c0f700c1eb13daa44fa9bce894469f15ffd8c819d1b26b69d46f291cc7af1a48` → `a6a8cc167208f046dc0551e1c721fa07127b1399e45b89df87cb7145cd028f84` |
+| Prebuilt images | 20:30:41–20:33:53 (192 s) | 59 s | 18 s | `7588cbd298ed6225dc9ab34318347105edf7cfe156d50652a9762125cd5523c0` → `debfe2e53b4386499f6dd4ecc93889dfd5de845db39d8d86646f876faa16c1ac` |
+
+Both verifiers found exactly one changed object. The boat label, list membership, image bytes and physical addresses passed the same checks as in the local rehearsals. Chromium opened both source-run commits. The deck embeds the source-run job, export dialog and expanded commit diff. Its final slide uses the actual commit IDs and the normalized width from these two lines.
+
+```text
+labels/train/yard/truck.txt
+- 0 0.508333 0.593333 0.516667 0.386667
++ 0 0.474417 0.582667 0.584500 0.408000
+```
