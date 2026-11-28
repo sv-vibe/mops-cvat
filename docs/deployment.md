@@ -57,6 +57,16 @@ imageTagsGuard:
 - Stock analytics uses Vector, ClickHouse and Grafana. When using a custom Vector service port, direct that service port to container port 8282. For a deployment without analytics, set both `analytics.enabled` and `clickhouse.enabled` to false. With analytics enabled, provision the Grafana ClickHouse datasource plugin from a reachable location, set `grafana.grafana.ini.server.root_url` to the public URL ending in `/analytics` (the YAML key under `grafana` is literally `grafana.ini`), protect the Grafana ingress with authentication, and verify anonymous visitors cannot open it. If using the chart's ClickHouse bootstrap Secret, point `clickhouse.initdbScriptsSecret` at `analytics.clickhouseInit.secretName`.
 - Mirror each image used by the rendered release, including init containers, workers and subcharts. Locked dependency archives in `helm-chart/charts/` allow Helm to render and install the chart offline. A closed network still needs its internal image registry and any configured plugin downloads.
 
+## lakeFS publication for YOLO image datasets
+
+Store the original images in immutable external S3 storage. Retain them for as long as either lakeFS repository has a version that refers to them. Configure the export workers' `CVAT_LAKEFS_ORIGINALS_PREFIXES` with the comma-separated S3 URI prefixes approved for this purpose. The working and publication repositories each need a separate managed storage namespace. If the working repository uses a separate lakeFS server, add its HTTP(S) origin to `CVAT_LAKEFS_SOURCE_ENDPOINTS` on the export workers. Configure the deployment's outbound proxy to allow the lakeFS REST API and S3 gateway from the CVAT server and workers.
+
+Register a **source** lakeFS cloud storage in CVAT and select the working repository, ref and optional root. Registration resolves the ref to a commit displayed in the form. Tasks read images from that commit. Register a second storage with the **publication** role, a writable branch in the publication repository and a dataset root. The export credentials need read access to the dataset and history, permission to import the approved originals, and permission to create, merge and delete temporary branches.
+
+Enable lakeFS Actions and Lua pre-merge hooks on the publication server. CVAT installs the repository action `_lakefs_actions/cvat-yolo-publish.yaml` with the first dataset update. Reserve this path and the `cvat-*` temporary branches for CVAT. The action checks the expected destination commit on CVAT merges. CVAT tests it on a temporary branch before merging publicly. A dirty destination remains pending until its writer commits or discards the staged changes.
+
+For a task or project, choose **Ultralytics YOLO Detection 1.0**, include images, select the publication target and select **Publish as individual YOLO files**. Eligible tasks have at least one contributing job and every contributing job has completed acceptance. The request result includes the published commit and any skipped task IDs. External label corrections can be uploaded to a reannotation task using the existing annotation importer. A fresh export clears each included image with no converted detections. For API clients, submit `layout=files` with a new `publication_id` UUID per deliberate export and reuse it for retries.
+
 ## First install
 
 ```bash
