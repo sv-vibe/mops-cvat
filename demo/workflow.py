@@ -149,7 +149,7 @@ def seed_storage():
         elif existing.json()["storage_namespace"].rstrip("/") != namespace:
             raise RuntimeError(f"Unexpected namespace for {repo}")
     for key in PATHS:
-        obj = dict(Bucket="originals", Key="immutable/" + key)
+        obj = {"Bucket": "originals", "Key": "immutable/" + key}
         data = picture(key)
         try:
             previous = s3.get_object(**obj)["Body"].read()
@@ -160,11 +160,15 @@ def seed_storage():
         else:
             if previous != data:
                 raise RuntimeError(f"Original differs: {key}")
-    ref = state.get("source_commit", head(SOURCE))
+    ref = state.get("source_commit") or head(SOURCE)
     absent = [k for k in PATHS if stat(SOURCE, ref, k, missing=True) is None]
     if absent:
         endpoint = f"/{SOURCE}/branches/main/import"
         job = state.get("lake_import")
+        if job:
+            status = lake("GET", endpoint, params={"id": job}, missing=True)
+            if status is None or status.json().get("error"):
+                job = None
         if not job:
             paths = [{"type": "object", "path": address(k), "destination": k} for k in absent]
             job = lake(
@@ -192,14 +196,14 @@ def attach(role, repo):
         "cloudstorages",
         "display_name",
         repo,
-        dict(
-            provider_type="LAKEFS",
-            resource=repo,
-            credentials_type="KEY_SECRET_KEY_PAIR",
-            key=LAKE_AUTH[0],
-            secret_key=LAKE_AUTH[1],
-            specific_attributes=urlencode(attrs),
-        ),
+        {
+            "provider_type": "LAKEFS",
+            "resource": repo,
+            "credentials_type": "KEY_SECRET_KEY_PAIR",
+            "key": LAKE_AUTH[0],
+            "secret_key": LAKE_AUTH[1],
+            "specific_attributes": urlencode(attrs),
+        },
     )
     assert row["resource"] == repo and (not source or row["resolved_commit"] == state["source_commit"])
     return row["id"]
@@ -269,10 +273,10 @@ def fill():
         if not annotations(tid):
             lid = next(list_cv("labels", project_id=project))["id"]
             shapes = [
-                dict(type="rectangle", label_id=lid, frame=i, points=BOXES[k], attributes=[])
+                {"type": "rectangle", "label_id": lid, "frame": i, "points": BOXES[k], "attributes": []}
                 for i, k in enumerate(frames)
             ]
-            cv("PUT", f"tasks/{tid}/annotations", json=dict(version=0, tracks=[], tags=[], shapes=shapes))
+            cv("PUT", f"tasks/{tid}/annotations", json={"version": 0, "tracks": [], "tags": [], "shapes": shapes})
         cv("PATCH", f"jobs/{jid}", json={"stage": "acceptance", "state": "completed"})
         if "baseline_token" not in state:
             save(baseline_token=str(uuid.uuid4()))
@@ -340,8 +344,12 @@ def verify():
         and (r.get("publication_result") or {}).get("commit_id") == final
     ]
     assert matches, "No finished reannotation export matches the destination head"
-    for ref in (base, final):
-        assert lake("GET", f"/{DEST}/commits/{ref}").json()["id"] == ref
+    for ref, token in ((base, state["baseline_token"]), (final, matches[0]["operation"]["publication_id"])):
+        commit = lake("GET", f"/{DEST}/commits/{ref}").json()
+        assert commit["id"] == ref and commit["metadata"]["cvat-publication-id"] == token, ref
+    changed_label = label(PATHS[0])
+    changes = lake("GET", f"/{DEST}/refs/{base}/diff/{final}", params={"delimiter": "", "type": "two_dot"}).json()
+    assert not changes["pagination"]["has_more"] and [r["path"] for r in changes["results"]] == [changed_label], changes
     for path in ("train.txt", "val.txt", "data.yaml", label(PATHS[1])):
         assert object_bytes(DEST, base, path) == object_bytes(DEST, final, path), path
     split = object_bytes(DEST, final, "train.txt").decode().splitlines()
@@ -353,10 +361,9 @@ def verify():
         ]:
             assert stat(repo, ref, path)["physical_address"] == address(key), (repo, ref, path)
             assert object_bytes(repo, ref, path) == original, path
-    path = label(PATHS[0])
-    before, after = [object_bytes(DEST, r, path).decode().strip() for r in (base, final)]
+    before, after = [object_bytes(DEST, r, changed_label).decode().strip() for r in (base, final)]
     assert before != after and len(after.split()) == 5, "Move and save the existing rectangle before export"
-    print(f"{base}\n{final}\n{path}\n- {before}\n+ {after}")
+    print(f"{base}\n{final}\n{changed_label}\n- {before}\n+ {after}")
 
 
 if __name__ == "__main__":

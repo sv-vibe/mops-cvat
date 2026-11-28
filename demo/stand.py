@@ -14,10 +14,18 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
-SOURCES = "APT_REMOTE APT_SECURITY_REMOTE PIP_INDEX GO_PROXY CARGO_INDEX NPM_REGISTRY GITHUB_PROXY".split()
-BASES = "BASE_IMAGE RUST_IMAGE GOLANG_IMAGE NODE_IMAGE NGINX_IMAGE".split()
+SOURCES = ["APT_REMOTE", "APT_SECURITY_REMOTE", "PIP_INDEX", "GO_PROXY", "CARGO_INDEX", "NPM_REGISTRY", "GITHUB_PROXY"]
+BASES = ["BASE_IMAGE", "RUST_IMAGE", "GOLANG_IMAGE", "NODE_IMAGE", "NGINX_IMAGE"]
 OUTPUTS = ["SERVER_IMAGE", "UI_IMAGE"]
-RUNTIME = OUTPUTS + "POSTGRES_IMAGE REDIS_IMAGE KVROCKS_IMAGE OPA_IMAGE TRAEFIK_IMAGE LAKEFS_IMAGE MINIO_IMAGE".split()
+RUNTIME = OUTPUTS + [
+    "POSTGRES_IMAGE",
+    "REDIS_IMAGE",
+    "KVROCKS_IMAGE",
+    "OPA_IMAGE",
+    "TRAEFIK_IMAGE",
+    "LAKEFS_IMAGE",
+    "MINIO_IMAGE",
+]
 
 
 def read_env(path):
@@ -31,6 +39,32 @@ def read_env(path):
             sys.exit(f"{path.name}:{number}: invalid or repeated setting")
         values[key] = value.strip()
     return values
+
+
+def image_host(ref):
+    # Docker treats the first component as a registry when it is a host, a
+    # host:port, localhost, or contains uppercase letters. Digest and tag are optional.
+    name, sep, digest = ref.partition("@")
+    if sep and not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError
+    prefix, slash, tail = name.rpartition("/")
+    last, tag_sep, tag = tail.partition(":")
+    if tag_sep and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
+        raise ValueError
+    path = (prefix + slash + last).split("/")
+    first = path[0]
+    host = "docker.io"
+    if len(path) > 1 and ("." in first or ":" in first or first == "localhost" or first.lower() != first):
+        authority = urlsplit("//" + path.pop(0))
+        if not authority.hostname or authority.username is not None or authority.port == 0:
+            raise ValueError
+        if not re.fullmatch(r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]+)?", first):
+            raise ValueError
+        host = authority.hostname
+    component = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
+    if not all(re.fullmatch(component, part) for part in path):
+        raise ValueError
+    return "docker.io" if host == "index.docker.io" else host
 
 
 def configuration(build):
@@ -47,16 +81,23 @@ def configuration(build):
     allowed = {h.strip().lower() for h in cfg["APPROVED_HOSTS"].split(",") if h.strip()}
     if closed and not allowed:
         errors.append("APPROVED_HOSTS is empty")
-    for key in BASES + OUTPUTS + SOURCES if build else RUNTIME:
+    required = BASES + OUTPUTS + SOURCES if build else RUNTIME
+    for key in required:
         value = cfg[key]
         if not value:
             errors.append(f"{key} is empty")
             continue
         if key in SOURCES:
-            url = urlsplit(value.removeprefix("sparse+") if key == "CARGO_INDEX" else value)
+            try:
+                url = urlsplit(value.removeprefix("sparse+") if key == "CARGO_INDEX" else value)
+                port = url.port  # Validate port syntax as well as the hostname.
+            except ValueError:
+                errors.append(f"{key} has an invalid source URL")
+                continue
             if (
                 url.scheme not in ("http", "https")
                 or not url.hostname
+                or port == 0
                 or url.username is not None
                 or url.query
                 or url.fragment
@@ -66,20 +107,13 @@ def configuration(build):
                 continue
             host = url.hostname
         else:
-            if (
-                not re.fullmatch(r"[a-zA-Z0-9./:_-]+(?:@sha256:[0-9a-f]{64})?", value)
-                or "://" in value
-                or (build and key in OUTPUTS and "@" in value)
-            ):
+            try:
+                host = image_host(value)
+                if build and key in OUTPUTS and "@" in value:
+                    raise ValueError
+            except ValueError:
                 errors.append(f"{key} needs a valid image reference (build outputs require tags)")
                 continue
-            parts = value.split("/", 1)
-            first = parts[0]
-            host = (
-                first.split(":")[0]
-                if len(parts) == 2 and ("." in first or ":" in first or first == "localhost")
-                else "docker.io"
-            )
         if closed and host.lower() not in allowed:
             errors.append(f"{key}: unapproved host {host}")
     if build:
@@ -153,8 +187,8 @@ def main(command, *args):
             try:
                 url = urlsplit(cfg[key].removeprefix("sparse+"))
                 display = (
-                    f"{url.scheme}://{url.hostname}{url.path}"
-                    if url.hostname and not url.username and not url.query and not url.fragment
+                    f"{url.scheme}://{url.netloc}{url.path}"
+                    if url.hostname and url.username is None and not url.query and not url.fragment
                     else "(redacted or unset)"
                 )
             except ValueError:
@@ -169,7 +203,7 @@ def main(command, *args):
         for key in RUNTIME:
             ref = cfg[key]
             if subprocess.run(
-                ["docker", "image", "inspect", ref], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                ["docker", "image", "inspect", ref], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             ).returncode:
                 if command == "preflight":
                     run(["docker", "manifest", "inspect", ref], stdout=subprocess.DEVNULL)

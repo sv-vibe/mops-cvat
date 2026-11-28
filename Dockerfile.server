@@ -176,7 +176,6 @@ RUN sed -i '/^av==/!d' /tmp/utils/dataset_manifest/requirements.txt
 # so it is exported inside the step rather than put in the image's environment.
 RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=PIP_NETRC_FILE,target=/root/.netrc \
-    --mount=type=secret,id=CARGO_CREDENTIALS_FILE,target=/usr/local/cargo/credentials.toml \
     --mount=type=cache,target=/root/.cache/pip/http-v2 \
     if [ -s /run/secrets/ca.pem ]; then export PIP_CERT=/run/secrets/ca.pem REQUESTS_CA_BUNDLE=/run/secrets/ca.pem CARGO_HTTP_CAINFO=/run/secrets/ca.pem SSL_CERT_FILE=/run/secrets/ca.pem; fi && \
     if [ -n "$PIP_INDEX" ]; then export PIP_INDEX_URL="$PIP_INDEX" PIP_DEFAULT_TIMEOUT=300; fi && \
