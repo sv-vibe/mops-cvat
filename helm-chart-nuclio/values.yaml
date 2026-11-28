@@ -56,7 +56,7 @@ controller:
 
   ## Pod Priority
   ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/#pod-priority
-  priorityClassName: "production-medium"
+  priorityClassName: ""
 
   # Uncomment to have the controller to listen only the namespace's events,
   # change to listen on other specific namespace
@@ -124,7 +124,7 @@ dashboard:
 
   ## Pod Priority
   ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/#pod-priority
-  priorityClassName: "production-medium"
+  priorityClassName: ""
 
   baseImagePullPolicy: IfNotPresent
   externalIPAddresses: []

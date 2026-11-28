@@ -72,7 +72,7 @@ kubectl exec -it -n "$NAMESPACE" "deployment/$RELEASE-backend-server" \
   -c cvat-backend -- python manage.py createsuperuser
 ```
 
-For automatic annotation, install the [Nuclio chart](../helm-chart-nuclio/values.yaml) as a separate release in the CVAT namespace. Set its registries in its own values file. For a release named `nuclio`, set `nuclio.enabled: true` and `nuclio.dashboard.host: nuclio-dashboard` in the CVAT values. Where Nuclio CRDs are already managed centrally, coordinate their ownership and set `crd.create: false` on this install.
+For automatic annotation, install the [Nuclio chart](../helm-chart-nuclio/values.yaml) as a separate release in the CVAT namespace. Set its registries in its own values file. To use a site-defined scheduling priority, set `controller.priorityClassName` and `dashboard.priorityClassName` to an existing cluster PriorityClass. For a release named `nuclio`, set `nuclio.enabled: true` and `nuclio.dashboard.host: nuclio-dashboard` in the CVAT values. Where Nuclio CRDs are already managed centrally, coordinate their ownership and set `crd.create: false` on this install.
 
 ```bash
 helm upgrade --install nuclio ./helm-chart-nuclio \
