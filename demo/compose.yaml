@@ -1,6 +1,11 @@
 x-backend: &backend
   image: ${SERVER_IMAGE}
-  depends_on: [db, redis, kvrocks, lakefs, opa]
+  depends_on:
+    db: {condition: service_started}
+    redis: {condition: service_started}
+    kvrocks: {condition: service_started}
+    lakefs: {condition: service_started, restart: true}
+    opa: {condition: service_started}
   environment:
     CVAT_POSTGRES_HOST: db
     CVAT_POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -69,9 +74,12 @@ services:
     image: ${UI_IMAGE}
   router:
     image: ${TRAEFIK_IMAGE}
-    command: [--entrypoints.web.address=:8080, --providers.file.filename=/etc/traefik/routes.yaml, --global.checknewversion=false, --global.sendanonymoususage=false]
+    command: [--entrypoints.web.address=:8080, --entrypoints.lake.address=:8000, --providers.file.filename=/etc/traefik/routes.yaml, --global.checknewversion=false, --global.sendanonymoususage=false]
     volumes: [./routes.yaml:/etc/traefik/routes.yaml:ro]
-    ports: ["127.0.0.1:${CVAT_PORT}:8080"]
+    networks: [default, ingress]
+    ports:
+      - "127.0.0.1:${CVAT_PORT}:8080"
+      - "127.0.0.1:${LAKEFS_PORT}:8000"
   minio:
     image: ${MINIO_IMAGE}
     command: server /data
@@ -81,6 +89,7 @@ services:
     volumes: [objects:/data]
   lakefs:
     image: ${LAKEFS_IMAGE}
+    command: [run, --config, /etc/lakefs-demo.yaml]
     depends_on: [minio]
     environment:
       LAKEFS_DATABASE_TYPE: local
@@ -97,11 +106,10 @@ services:
       LAKEFS_INSTALLATION_SECRET_ACCESS_KEY: ${LAKEFS_PASSWORD}
       LAKEFS_ACTIONS_ENABLED: "true"
       LAKEFS_SECURITY_CHECK_LATEST_VERSION: "false"
-      LAKEFS_SECURITY_AUDIT_CHECK_INTERVAL: "0s"
       LAKEFS_USAGE_REPORT_ENABLED: "false"
+      LAKEFS_EMAIL_SUBSCRIPTION_ENABLED: "false"
       LAKEFS_STATS_ENABLED: "false"
-    volumes: [metadata:/home/lakefs]
-    ports: ["127.0.0.1:${LAKEFS_PORT}:8000"]
+    volumes: [metadata:/home/lakefs, ./lakefs.yaml:/etc/lakefs-demo.yaml:ro]
   client:
     profiles: [tools]
     image: ${SERVER_IMAGE}
@@ -126,3 +134,8 @@ volumes:
   objects: {}
   metadata: {}
   state: {}
+
+networks:
+  default:
+    internal: true
+  ingress: {}

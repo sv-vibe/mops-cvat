@@ -1,12 +1,27 @@
 http:
   routers:
     api:
+      entryPoints: [web]
       rule: PathPrefix(`/api/`) || PathPrefix(`/static/`) || PathPrefix(`/admin`) || PathPrefix(`/django-rq`)
       service: backend
     ui:
+      entryPoints: [web]
       rule: PathPrefix(`/`)
       service: frontend
+      middlewares: [local-assets]
+    lake:
+      entryPoints: [lake]
+      rule: PathPrefix(`/`)
+      service: lake
+  middlewares:
+    local-assets:
+      headers:
+        contentSecurityPolicy: "style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' blob: data:"
   services:
+    lake:
+      loadBalancer:
+        servers:
+          - url: http://lakefs:8000
     backend:
       loadBalancer:
         servers:
