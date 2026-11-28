@@ -1,5 +1,6 @@
 """Operate one checkout-local CVAT demo using literal site settings."""
 
+import hmac
 import json
 import os
 import re
@@ -177,6 +178,10 @@ def main(command, *args):
     if command not in ("preflight", "images", "up", "down", "status", "reset", "fill", "verify"):
         sys.exit("Use preflight | build | images | up | status | fill | verify | down | reset PROJECT")
     env.update(credentials(project))
+    # Derive a separate blockstore password, stable across upgrades of existing volumes.
+    env["BLOCKSTORE_PASSWORD"] = hmac.digest(
+        env["MINIO_PASSWORD"].encode(), b"lakefs-blockstore-v1", "sha256"
+    ).hex()
     if command == "images":
         compose("--profile", "tools", "config", "--images")
     elif command in ("up", "preflight"):
@@ -212,6 +217,7 @@ def main(command, *args):
         if command == "preflight":
             return
         compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
+        compose("exec", "-T", "-e", "BLOCKSTORE_PASSWORD", "minio", "sh", "/etc/demo/prepare-minio.sh")
         for port, path in (
             (cfg["CVAT_PORT"], "/"),
             (cfg["CVAT_PORT"], "/api/server/health/"),

@@ -86,7 +86,15 @@ services:
     environment:
       MINIO_ROOT_USER: stand-minio
       MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
-    volumes: [objects:/data]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    volumes:
+      - objects:/data
+      - ./prepare-minio.sh:/etc/demo/prepare-minio.sh:ro
+      - ./blockstore-policy.json:/etc/demo/blockstore-policy.json:ro
   lakefs:
     image: ${LAKEFS_IMAGE}
     command: [run, --config, /etc/lakefs-demo.yaml]
@@ -99,8 +107,8 @@ services:
       LAKEFS_BLOCKSTORE_S3_REGION: us-east-1
       LAKEFS_BLOCKSTORE_S3_ENDPOINT: http://minio:9000
       LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE: "true"
-      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID: stand-minio
-      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID: lakefs-blockstore
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY: ${BLOCKSTORE_PASSWORD}
       LAKEFS_INSTALLATION_USER_NAME: presenter
       LAKEFS_INSTALLATION_ACCESS_KEY_ID: ${LAKEFS_KEY}
       LAKEFS_INSTALLATION_SECRET_ACCESS_KEY: ${LAKEFS_PASSWORD}
