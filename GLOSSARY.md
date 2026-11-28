@@ -24,4 +24,8 @@
 
 **Publication snapshot** — The task eligibility, frame membership and annotations captured together by the export worker for one publication and its retries.
 
+**Blank frame** — An included image with zero detection rows after successful YOLO conversion. Publishing it clears its label and retains its split membership.
+
+**Deleted frame** — An image explicitly marked as deleted in CVAT. Publishing that removal drops its image path, label path and split entry from the dataset version.
+
 **Publication eligibility** — A task has at least one contributing job and every contributing job currently has stage `acceptance` and state `completed`.

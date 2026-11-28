@@ -6,7 +6,7 @@ Use two lakeFS repositories. CVAT is the only writer to its working repository. 
 
 A task is eligible for plain-file YOLO publication when at least one job contributes to its export and every contributing job currently has stage `acceptance` and state `completed`. An empty set of boxes still counts as annotation work. Jobs used solely for comparison have no bearing on eligibility. A later edit or annotation upload remains eligible while those workflow values hold.
 
-The export worker captures job eligibility and the corresponding annotations in one consistent snapshot. Reopening before capture excludes the task. Changes after capture belong to a later publication. Retries of the same operation reuse its captured inputs and skipped-task report.
+The export worker captures job eligibility, frame membership, explicit frame deletions and the corresponding annotations in one consistent snapshot. Reopening before capture excludes the task. Changes after capture belong to a later publication. Retries of the same operation reuse its captured inputs and skipped-task report.
 
 A direct request for an ineligible task reports that it cannot publish. A project request publishes its eligible tasks together and reports the skipped task IDs. Skipping a task preserves its previously published files and publication baseline. An all-skipped project reports that nothing qualified and creates no dataset commit.
 
@@ -22,9 +22,11 @@ CVAT's project exporter calls `mangle_image_name` while assembling frames from m
 
 ## Per-image publication
 
-A nonempty image annotation occupies one label file. A clear removes that file and preserves the image and its split entry. The latest successful publication that edits that image wins. Preserve the other writer's previous version in commit history. CVAT owns the class-ID mapping and train/validation split membership. External tools may edit per-image labels. If a destination commit changes the class mapping or moves an image between splits outside CVAT, pause before publishing any files and report the difference for reconciliation.
+An explicitly deleted frame in an eligible task requests removal of its mapped image path, label path and split entry together in the next published version. The immutable original and earlier dataset versions remain readable. Use the task’s explicit deletion record as evidence. A skipped task, a validation placeholder or a failed conversion supplies no removal request.
 
-For each eligible image in the worker snapshot, a blank annotation requests a clear on every new publication. This includes a reannotation task that started blank and stayed blank while another tool added published boxes. For nonempty annotations, compare with the task’s last published CVAT annotation state and replace the label only when changed. Skipped tasks supply no writes. A manual upload changes the CVAT annotations; only a confirmed publication advances the baseline. A retry of a completed clear returns its original result, preserving any boxes committed by another writer afterward.
+For an included image, the exporter writes the converted YOLO detection rows to one label file. A clear removes that file and preserves the image and its split entry. The latest successful publication that edits that image wins. Preserve the other writer's previous version in commit history. CVAT owns the class-ID mapping and train/validation split membership. External tools may edit per-image labels. If a destination commit changes the class mapping or moves an image between splits outside CVAT, pause before publishing any files and report the difference for reconciliation.
+
+For each eligible image in the worker snapshot, successful conversion to zero YOLO detection rows requests a clear on every new publication. This includes a reannotation task that started blank and stayed blank while another tool added published boxes. The same rule applies when the frame contains only CVAT annotations that produce no detection rows. CVAT retains those source annotations. For one or more converted rows, compare with the task’s last published CVAT annotation state and replace the label only when changed. Skipped tasks supply no writes. A manual upload changes the CVAT annotations; only a confirmed publication advances the baseline. A retry of a completed clear returns its original result, preserving any boxes committed by another writer afterward.
 
 For a project-wide export containing multiple edits to one source image, order overlapping edits by recorded annotation revision or an explicit publication order. Project enumeration and task ID do not establish edit order. If the prototype lacks enough history to order overlapping unpublished edits, require an explicit task publication for those images and report the ambiguity before writing.
 
@@ -43,6 +45,8 @@ Use the existing Ultralytics YOLO Detection conversion and publish its file layo
 7. Publish a project with eight eligible tasks and two unfinished tasks. Verify the result lists both skipped IDs and preserves their previous files and baselines. Repeat with all tasks ineligible and verify the destination head stays put.
 8. Exercise zero contributing jobs, an unfinished contributing job, and an unfinished comparison-only replica alongside completed contributors. Edit or upload boxes on an eligible task while its job stages and states stay the same; verify the updated boxes publish without a second acceptance action.
 9. Reopen a contributing job after queueing but before capture and verify its task is excluded. In a separate run, reopen and edit after capture, interrupt the worker, and retry. Verify the captured labels and original eligibility report are used.
+10. Publish an image with boxes, mark its frame deleted in an eligible task, and publish again. Verify the image path, label path and split entry disappear together while both the original and the previous published version remain readable. A placeholder or a skipped task makes no removal request.
+11. Publish an included frame containing only a tag over existing boxes. Verify the label disappears, the image remains listed, and CVAT retains the tag. Repeat with a supported box plus a tag and verify the box survives conversion. An actual conversion error must leave the destination head intact.
 
 ## References
 
