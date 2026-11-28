@@ -4,7 +4,11 @@
 
 Use two lakeFS repositories. CVAT is the only writer to its working repository. Tasks select committed images through the existing CVAT storage workflow and retain their input commit. CVAT and external annotation tools publish label edits through lakeFS in the dataset repository. A successful publication exposes a complete Ultralytics YOLO Detection dataset as plain files in one commit.
 
-Only tasks that have completed acceptance are eligible for plain-file YOLO publication. The task is the unit of acceptance, including images with zero boxes. Creating or reopening a reannotation task does not fetch labels from the publication repository. Users who want external corrections in CVAT upload them through the existing annotation import workflow.
+A task is eligible for plain-file YOLO publication when at least one job contributes to its export and every contributing job currently has stage `acceptance` and state `completed`. An empty set of boxes still counts as annotation work. Jobs used solely for comparison have no bearing on eligibility. A later edit or annotation upload remains eligible while those workflow values hold.
+
+A direct request for an ineligible task reports that it cannot publish. A project request publishes its eligible tasks together and reports the skipped task IDs. Skipping a task preserves its previously published files and publication baseline. An all-skipped project reports that nothing qualified and creates no dataset commit.
+
+Creating or reopening a reannotation task does not fetch labels from the publication repository. Users who want external corrections in CVAT upload them through the existing annotation import workflow.
 
 Keep one physical copy of each original image. Where the originals already live in durable, immutable external object storage, expose them in both repositories by reference. Their retention must cover every task and published version that uses them. Verify sharing by physical address as well as checksum. Independent uploads can have identical checksums.
 
@@ -34,6 +38,8 @@ Use the existing Ultralytics YOLO Detection conversion and publish its file layo
 4. Clear the last box and publish. Verify the image remains in the split with zero boxes, and an unchanged second-task frame retains its external annotations.
 5. Exercise identical basenames in different source directories, a genuine suffixed original, and distinct images with colliding YOLO label paths. Verify correct pairing or an explicit collision error with the last published dataset intact.
 6. Commit an external class-ID reassignment or split change. Verify publication reports the affected entries and leaves the destination commit intact.
+7. Publish a project with eight eligible tasks and two unfinished tasks. Verify the result lists both skipped IDs and preserves their previous files and baselines. Repeat with all tasks ineligible and verify the destination head stays put.
+8. Exercise zero contributing jobs, an unfinished contributing job, and an unfinished comparison-only replica alongside completed contributors. Edit or upload boxes on an eligible task while its job stages and states stay the same; verify the updated boxes publish without a second acceptance action.
 
 ## References
 

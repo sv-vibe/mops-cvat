@@ -20,4 +20,6 @@
 
 **Dataset structure** — The class-ID mapping and the assignment of images to training and validation splits. CVAT owns these parts of the published dataset.
 
-**Acceptance** — The task-level publication requirement that the relevant annotation work has completed CVAT’s acceptance stage.
+**Contributing job** — A job whose annotations the task exporter uses, including a job whose images currently have zero boxes.
+
+**Publication eligibility** — A task has at least one contributing job and every contributing job currently has stage `acceptance` and state `completed`.
