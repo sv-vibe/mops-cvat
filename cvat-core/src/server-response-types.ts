@@ -337,6 +337,7 @@ export interface SerializedCollection {
 }
 
 export interface SerializedCloudStorage {
+    resolved_commit?: string | null;
     id?: number;
     display_name?: string;
     description?: string;
@@ -434,6 +435,11 @@ export interface SerializedRequest {
         lightweight?: boolean | null;
     };
     progress?: number;
+    publication_result?: {
+        outcome: 'published' | 'unchanged' | 'nothing_eligible';
+        commit_id: string | null;
+        skipped_task_ids: number[];
+    } | null;
     result_url?: string;
     result_id?: number;
     created_date: string;

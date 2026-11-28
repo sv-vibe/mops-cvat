@@ -23,6 +23,7 @@ export class Request {
     #operation: Partial<SerializedRequest['operation']>;
     #message: string;
     #progress: number;
+    readonly publicationResult: SerializedRequest['publication_result'];
     #resultUrl: string;
     #resultID: number;
     #createdDate: string;
@@ -37,6 +38,7 @@ export class Request {
         this.#operation = initialData.operation;
         this.#progress = initialData.progress;
         this.#message = initialData.message;
+        this.publicationResult = initialData.publication_result;
         this.#resultUrl = initialData.result_url;
         this.#resultID = initialData.result_id;
 
@@ -122,6 +124,7 @@ export class Request {
             },
             progress: this.#progress,
             message: this.#message,
+            publication_result: this.publicationResult,
             result_url: this.#resultUrl,
             result_id: this.#resultID,
             created_date: this.#createdDate,

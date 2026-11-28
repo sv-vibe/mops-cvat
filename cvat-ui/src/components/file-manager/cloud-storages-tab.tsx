@@ -10,6 +10,7 @@ import Select from 'antd/lib/select';
 import { CloudStorage } from 'cvat-core-wrapper';
 import SelectCloudStorage from 'components/select-cloud-storage/select-cloud-storage';
 import config from 'config';
+import { ProviderType } from 'utils/enums';
 import CloudStorageBrowser, { RemoteFile } from './remote-browser';
 
 interface Props {
@@ -83,7 +84,8 @@ export default function CloudStorageTab(props: Props): JSX.Element {
                         resource={cloudStorage}
                         manifestPath={selectedSource === config.BUCKET_CONTENT_KEY ? undefined : selectedSource}
                         onSelectFiles={onSelectFiles}
-                        defaultPrefix={cloudStorage.prefix}
+                        defaultPrefix={cloudStorage.providerType === ProviderType.LAKEFS ?
+                            undefined : cloudStorage.prefix}
                     />
                 </Form.Item>
             ) : null}

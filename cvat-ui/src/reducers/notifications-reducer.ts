@@ -29,6 +29,7 @@ import { ExportActionTypes } from 'actions/export-actions';
 import { ConsensusActionTypes } from 'actions/consensus-actions';
 import { BulkActionsTypes } from 'actions/bulk-actions';
 import { getInstanceType } from 'actions/common';
+import { describePublication } from 'utils/publication-result';
 import { ResourceUpdateTypes } from 'utils/enums';
 
 import config from 'config';
@@ -585,10 +586,12 @@ export default function (state = defaultState, action: AnyAction): Notifications
         }
         case ExportActionTypes.EXPORT_DATASET_SUCCESS: {
             const {
-                instance, instanceType, resource, target,
+                instance, instanceType, resource, target, publicationResult,
             } = action.payload;
             let description = `Export ${resource} for ${instanceType} ${instance.id} is finished. `;
-            if (target === StorageLocation.LOCAL) {
+            if (publicationResult) {
+                description = describePublication(publicationResult);
+            } else if (target === StorageLocation.LOCAL) {
                 description += 'You can [download it here](/requests).';
             } else if (target === StorageLocation.CLOUD_STORAGE) {
                 description =

@@ -6,6 +6,11 @@ import {
     LabelType, ModelKind, RQStatus, ShapeType,
 } from './enums';
 
+export interface DatasetExportOptions {
+    layout: 'files';
+    publicationId?: string;
+}
+
 export interface ModelAttribute {
     name: string;
     values: string[];

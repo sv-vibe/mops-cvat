@@ -16,6 +16,7 @@ import { MenuProps } from 'antd/lib/menu';
 import { BaseType } from 'antd/lib/typography/Base';
 
 import { RQStatus, Request } from 'cvat-core-wrapper';
+import { describePublication } from 'utils/publication-result';
 import { useContextMenuClick } from 'utils/hooks';
 
 import StatusMessage from './request-status';
@@ -228,6 +229,9 @@ function RequestCard(props: Readonly<Props>): JSX.Element {
                                     {percentProgress}
                                 </Col>
                             </Row>
+                            {request.publicationResult && (
+                                <Row><Text>{describePublication(request.publicationResult)}</Text></Row>
+                            )}
                             {operation?.format && (
                                 <Row>
                                     <Col className='cvat-format-name'>

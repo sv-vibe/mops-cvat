@@ -28,7 +28,7 @@ import logger from './logger';
 import Issue from './issue';
 import ObjectState from './object-state';
 import { JobValidationLayout, TaskValidationLayout } from './validation-layout';
-import { UpdateStatusData } from './core-types';
+import { DatasetExportOptions, UpdateStatusData } from './core-types';
 
 function buildDuplicatedAPI(prototype): void {
     Object.defineProperties(prototype, {
@@ -236,6 +236,7 @@ function buildDuplicatedAPI(prototype): void {
                     useDefaultSettings: boolean,
                     targetStorage: Storage,
                     customName?: string,
+                    options?: DatasetExportOptions,
                 ) {
                     const result = await PluginRegistry.apiWrapper.call(
                         this,
@@ -245,6 +246,7 @@ function buildDuplicatedAPI(prototype): void {
                         useDefaultSettings,
                         targetStorage,
                         customName,
+                        options,
                     );
                     return result;
                 },
@@ -470,6 +472,7 @@ export class Session {
             useDefaultSettings: boolean,
             targetStorage: Storage,
             name?: string,
+            options?: DatasetExportOptions,
         ) => Promise<string | void>;
     };
 
