@@ -1,3 +1,4 @@
 demo.env
 .local/
+/*.credentials.local.md
 __pycache__/

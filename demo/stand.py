@@ -160,6 +160,28 @@ def credentials(project):
 def main(command, *args):
     cfg = configuration(command == "build")
     project = cfg["DEMO_PROJECT"]
+    if command == "credentials":
+        source = HERE / ".local" / project / "credentials.json"
+        if not source.is_file():
+            sys.exit(f"Run stand.sh up and fill.sh for {project} first.")
+        keys = json.loads(source.read_text())
+        path = HERE / f"{project}.credentials.local.md"
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=HERE, suffix=".credentials.local.md", delete=False
+        ) as output:
+            output.write(
+                f"# Service logins for {project}\n\n"
+                "| Service | Address | Username or access key | Password or secret key |\n"
+                "| --- | --- | --- | --- |\n"
+                f"| CVAT | [Open CVAT](http://localhost:{cfg['CVAT_PORT']}) | `presenter` | `{keys['CVAT_PASSWORD']}` |\n"
+                f"| lakeFS | [Open lakeFS](http://localhost:{cfg['LAKEFS_PORT']}) | `{keys['LAKEFS_KEY']}` | `{keys['LAKEFS_PASSWORD']}` |\n"
+                f"| MinIO S3 API | `http://minio:9000` | `stand-minio` | `{keys['MINIO_PASSWORD']}` |\n"
+                f"| PostgreSQL | `db:5432`, database `cvat` | `root` | `{keys['DB_PASSWORD']}` |\n\n"
+                "Open the browser links on the Docker host. Connect to MinIO and PostgreSQL from the Compose network.\n"
+            )
+        os.replace(output.name, path)
+        print(path)
+        return
     env = os.environ | cfg
     # Prevent unrelated Compose overrides or automatic .env discovery.
     prefix = ["docker", "compose", "--env-file", "/dev/null", "-p", project, "-f", str(HERE / "compose.yaml")]
@@ -176,7 +198,9 @@ def main(command, *args):
             run([str(HERE.parent / script)])
         return
     if command not in ("preflight", "images", "up", "down", "status", "logs", "reset", "fill", "verify"):
-        sys.exit("Use preflight | build | images | up | status | logs [SERVICE] | fill | verify | down | reset PROJECT")
+        sys.exit(
+            "Use preflight | build | images | up | status | logs [SERVICE] | credentials | fill | verify | down | reset PROJECT"
+        )
     env.update(credentials(project))
     # Derive a separate blockstore password, stable across upgrades of existing volumes.
     env["BLOCKSTORE_PASSWORD"] = hmac.digest(env["MINIO_PASSWORD"].encode(), b"lakefs-blockstore-v1", "sha256").hex()
