@@ -22,7 +22,7 @@ CVAT's project exporter calls `mangle_image_name` while assembling frames from m
 
 ## Per-image publication
 
-An explicitly deleted frame in an eligible task requests removal of its mapped image path, label path and split entry together in the next published version. The immutable original and earlier dataset versions remain readable. Use the task’s explicit deletion record as evidence. A skipped task, a validation placeholder or a failed conversion supplies no removal request.
+An explicitly deleted frame in an eligible task requests removal of its mapped image path, label path and split entry together in the next published version. The immutable original and earlier dataset versions remain readable. Apply each deletion once for that task, source image and publication destination. Once task A has published its deletion, a later publication by task B can restore the image, labels and split entry at the established paths. A fresh export of unchanged A preserves B’s restoration. If A restores and deletes the frame again, that new deletion can remove the image again, even when no export occurred between the two actions. A skipped task, a validation placeholder or a failed conversion supplies no removal request.
 
 For an included image, the exporter writes the converted YOLO detection rows to one label file. A clear removes that file and preserves the image and its split entry. The latest successful publication that edits that image wins. Preserve the other writer's previous version in commit history. CVAT owns the class-ID mapping and train/validation split membership. External tools may edit per-image labels. If a destination commit changes the class mapping or moves an image between splits outside CVAT, pause before publishing any files and report the difference for reconciliation.
 
@@ -47,6 +47,7 @@ Use the existing Ultralytics YOLO Detection conversion and publish its file layo
 9. Reopen a contributing job after queueing but before capture and verify its task is excluded. In a separate run, reopen and edit after capture, interrupt the worker, and retry. Verify the captured labels and original eligibility report are used.
 10. Publish an image with boxes, mark its frame deleted in an eligible task, and publish again. Verify the image path, label path and split entry disappear together while both the original and the previous published version remain readable. A placeholder or a skipped task makes no removal request.
 11. Publish an included frame containing only a tag over existing boxes. Verify the label disappears, the image remains listed, and CVAT retains the tag. Repeat with a supported box plus a tag and verify the box survives conversion. An actual conversion error must leave the destination head intact.
+12. At destination X, publish A’s deletion, then publish B’s restoration. Retry A’s completed request and submit a fresh export of unchanged A. Both preserve B’s image, boxes and split entry. Publish A to a second destination that still contains the image and verify its removal there. Restore and delete the frame again in A between exports, then verify that A’s new deletion removes it at X.
 
 ## References
 

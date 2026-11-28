@@ -26,6 +26,6 @@
 
 **Blank frame** — An included image with zero detection rows after successful YOLO conversion. Publishing it clears its label and retains its split membership.
 
-**Deleted frame** — An image explicitly marked as deleted in CVAT. Publishing that removal drops its image path, label path and split entry from the dataset version.
+**Deleted frame** — An image explicitly marked as deleted in CVAT. Each deletion removes its published image path, label path and split entry once per task and destination. Restoring the frame and deleting it again creates a new deletion.
 
 **Publication eligibility** — A task has at least one contributing job and every contributing job currently has stage `acceptance` and state `completed`.
