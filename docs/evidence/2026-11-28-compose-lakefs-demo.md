@@ -1,0 +1,98 @@
+# Compose demo rehearsal, 2026-11-28
+
+## Browser publication on the shared Linux daemon
+
+The rehearsal used CVAT product commit `da6c73037bd688c54484c6952f88217a596072d5`. The checkout initially pointed at `e597005f115d75609b70c5dcd2b23135388fb90e`, which added the plan on top of that product commit. The local Docker Desktop engine ran Linux/amd64, version 29.9.3, with Compose 5.7.1, 32 logical CPUs and 102 GiB allocated. These are observed resources. The run did not establish minimum resource requirements.
+
+The project was `cvat-demo-rehearsal-1128`. Its PostgreSQL, Redis, Kvrocks, CVAT data/keys/logs, lakeFS metadata, MinIO objects and fill state had dedicated named volumes. The first server and UI builds used the fork checkout in the ordinary builders. The oldest CVAT images already in the daemon lacked publication support. The server built in 85 seconds using existing base, dependency and compiler caches. Both output images passed through the real Compose service entrypoints. A subsequent public-default `demo/stand.sh build` also completed both builders, including their normal verification. The server took 736 seconds on that run. Both builds used the shared daemon with public network access.
+
+```sh
+IMAGE=mops-demo/server:da6c730 ./build-server.sh
+IMAGE=mops-demo/ui:da6c730 ./build-ui.sh
+demo/stand.sh build
+demo/stand.sh preflight
+demo/stand.sh images
+demo/stand.sh up
+demo/fill.sh
+# Resize the existing box, Save, acceptance/completed, Export task dataset.
+demo/verify.sh
+demo/fill.sh
+demo/stand.sh down
+demo/stand.sh up
+demo/verify.sh
+```
+
+From empty project volumes, startup took 79.61 seconds. After the first account was created, a full successful fill took 51.33 seconds. The source and destination attachments were registered through CVAT and task creation read both JPEGs through Smokescreen. The fill imported one published YOLO rectangle into the second task. Chromium opened the printed job, expanded its top-left corner, saved, set the job to acceptance/completed and submitted the task export with images and individual files enabled. The CVAT request finished. Both commit detail pages opened in lakeFS and its object diff displayed the following change.
+
+```text
+36956d89cf2675b2eecf5ac4f360bda3c9f9a9c7a101f22e0b2364bf2f657f69
+99f9cc10dee3d1127f704612d05c949619a353f31139c6fa1b9a7c04f6669e54
+labels/train/yard/truck.txt
+- 0 0.508333 0.593333 0.516667 0.386667
++ 0 0.475000 0.582667 0.583333 0.408000
+```
+
+The boat label, train and validation lists and class map remained byte-identical. For both images the source commit and both published commits resolved to the original MinIO bytes and the same `s3://originals/immutable/<relative path>`. The verified truck address was `s3://originals/immutable/yard/truck.jpg`. Repeating fill after the edit took 13.73 seconds and returned the same job and baseline. Restart with retained volumes took 44.31 seconds and the verifier printed the same two commits.
+
+The shipped presentation embeds captures of that live job, export dialog and lakeFS file diff. The editable PPTX passed Office XML validation and includes five nonempty Russian notes pages. LibreOffice Impress opened the file in a container with networking disabled and exported its five slides directly to PDF. All five PDF pages were rendered and inspected. The extracted text bounds lie within each page.
+
+## Reset, interrupted fill and the prebuilt path
+
+`demo/stand.sh reset cvat-demo-rehearsal-1128` removed the named project's volumes. A separate temporary site file selected the following locally cached runtime images by digest, with `CLOSED_SITE=1` and an allowlist containing docker.io and quay.io. No package source, CA or build credential was configured in that file. All nine digest references resolved locally. This path made no registry pull necessary.
+
+| Runtime image | Digest, SHA-256 |
+| --- | --- |
+| `mops-demo/server` | `35130bf8d5af773c171f4ac128c22be1cdae9626b30c2575dddff4c445e89419` |
+| `mops-demo/ui` | `1b8e9ea4df07167b165a0ea1713df7a4a69a5e49e6f8f10e15a5957e6aefc2c6` |
+| `postgres` | `fe0737ba566a2c5b2a28f34433c0a423261900ec17b9bf7ad115e1aae7e57f1b` |
+| `redis` | `1a34bdba051ecd8a58ec8a3cc460acef697a1605e918149cc53d920673c1a0a7` |
+| `apache/kvrocks` | `0192707bd335ad546d8ec7826b1553b674fff27d6cea4195e22c0f1adbdbea40` |
+| `openpolicyagent/opa` | `b1400dba9c2356292d8229cbceddcd95158c7d2a8e1f53947ae3bd8e70478b61` |
+| `traefik` | `31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d` |
+| `treeverse/lakefs` | `a2827a65f54381075c03b0e6e029d4d27fa74e1b4ee23374527be7d248728776` |
+| `quay.io/minio/minio` | `1dce27c494a16bae114774f1cec295493f3613142713130c2d22dd5696be6ad3` |
+
+```sh
+export DEMO_ENV_FILE=/tmp/compose-lake-runtime.env
+demo/stand.sh preflight
+demo/stand.sh up
+demo/fill.sh
+# A separate process killed only the one-off client after baseline_token was saved.
+demo/fill.sh
+# Repeat the edit and export in Chromium.
+demo/verify.sh
+demo/fill.sh
+demo/verify.sh
+demo/stand.sh down
+```
+
+The interrupted client exited 137. The next fill used the stored publication UUID and completed in 20.11 seconds. Chromium repeated the full resize, save, acceptance and export sequence. The verifier checked the publication IDs in both lakeFS commit metadata records against CVAT, requested a two-dot diff, found exactly one changed path and checked the original bytes and physical addresses again. Repeating fill after that second edit preserved both results.
+
+```text
+e8e814698d60d142fba723ec56b9330c30c6607cfc35ac2dca121c3e8017960f
+2e858fc80c74e931a5f22024419e9ceef7c9c091de86c0e15eec66a073e95179
+labels/train/yard/truck.txt
+- 0 0.508333 0.593333 0.516667 0.386667
++ 0 0.474417 0.582667 0.584500 0.408000
+```
+
+## Network observations and failure checks
+
+The local runtime's services and one-off client shared a Docker internal bridge. Traefik alone also joined an ordinary ingress bridge and exposed the two loopback ports. CVAT and its worker logged Smokescreen connections to the internal lakeFS service on port 8000. The first unmodified UI made a browser request to Google Fonts. The shipped Traefik rules constrain CVAT styles, fonts and connections to local assets. The lakeFS setup screen originally required an email. The shipped setup disables email subscription, usage reporting and statistics. lakeFS 1.50 periodically checks security advisories even when its version checker is off. The mounted config sets an empty audit URL, which produced the expected missing-URL log without an outbound audit request.
+
+For the configuration rejection test, the temporary site file contained `CLOSED_SITE=1`, a single allowed test host, an empty `PIP_INDEX` and `APT_REMOTE=https://miirror.example/debian`. The command below exited 1 and listed both the missing index and the mistyped host, along with all other unapproved default hosts. The process-tree trace showed exit and signal records only, with zero network system calls.
+
+```sh
+DEMO_ENV_FILE=/tmp/compose-lake-invalid.env strace -f -e trace=network \
+  -o /tmp/compose-lake-final.trace demo/stand.sh build
+```
+
+The local Docker host and the ingress bridge retained public reachability. The local functional runs therefore establish neither host-wide egress isolation nor cold mirror completeness.
+
+## Presenter handoff
+
+A separate project, `cvat-demo-presentation`, used the images from the site-configured public build. Its initial startup took 60.99 seconds and fresh fill took 54.94 seconds. The prepared task and job are both ID 2. Live API reads returned `Harbor reannotation`, stage `annotation`, state `new` and a single rectangle with pixel coordinates `[150, 150, 460, 295]`.
+
+The browser handoff uses [CVAT job 2](http://localhost:18741/tasks/2/jobs/2) and [the prepared lakeFS baseline](http://localhost:18742/repositories/training/commits/e09b21df8eeef78d9a6c4e808342ab34e22feaa58b951945e660763737fd4f70). The local mode-0600 credential file is `demo/.local/cvat-demo-presentation/credentials.json`. The stopped rehearsal project's retained volumes hold its own separate history.
+
+The initially tested role shared the MinIO bootstrap identity. A throwaway-bucket probe showed that local MinIO root could overwrite an object even under a bucket deny policy. The shipped stand instead provisions a separate lakeFS blockstore identity. Using its actual credentials, GetObject read the original truck JPEG and attempts to put or delete a probe key under `originals/immutable/` returned `AccessDenied`. The administrator can manage the bucket. Re-running `stand.sh up` reapplied the policy successfully, and fill retained the prepared task and baseline.
