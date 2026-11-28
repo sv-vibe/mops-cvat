@@ -58,12 +58,22 @@ The name of the service account to use for backend pods
 {{- end }}
 
 {{- define "cvat.sharedBackendEnv" }}
-{{- if .Values.redis.enabled }}
-- name: CVAT_REDIS_INMEM_HOST
-  value: "{{ .Release.Name }}-redis-master"
-{{- else }}
+{{- if not .Values.redis.enabled }}
 - name: CVAT_REDIS_INMEM_HOST
   value: "{{ .Values.redis.external.host }}"
+{{- else if .Values.cvat.backend.redisInmemHostOverride }}
+- name: CVAT_REDIS_INMEM_HOST
+  value: {{ tpl .Values.cvat.backend.redisInmemHostOverride . | quote }}
+{{- else }}
+{{/*
+Service name is release-redis-master for replication architecture and if Sentinel enabled with masterService enabled. Otherwise, it is release-redis.
+*/}}
+- name: CVAT_REDIS_INMEM_HOST
+  {{- if and (eq .Values.redis.architecture "replication") (or (not .Values.redis.sentinel.enabled) .Values.redis.sentinel.masterService.enabled) }}
+  value: "{{ .Release.Name }}-redis-master"
+  {{- else }}
+  value: "{{ .Release.Name }}-redis"
+  {{- end }}
 {{- end }}
 - name: CVAT_REDIS_INMEM_PORT
   value: "6379"
@@ -92,7 +102,11 @@ The name of the service account to use for backend pods
 - name: CVAT_POSTGRES_HOST
   value: "{{ .Release.Name }}-postgresql"
 - name: CVAT_POSTGRES_PORT
+  {{- if and .Values.postgresql.service.ports (hasKey .Values.postgresql.service.ports "postgresql") }}
   value: "{{ .Values.postgresql.service.ports.postgresql }}"
+  {{- else }}
+  value: "{{ .Values.postgresql.service.port }}"
+  {{- end }}
 {{- else }}
 {{- if .Values.postgresql.external.host }}
 - name: CVAT_POSTGRES_HOST
@@ -123,7 +137,7 @@ The name of the service account to use for backend pods
   value: "{{ .Values.cvat.backend.numProxies }}"
 
 - name: CVAT_OPA_URL
-  value: "http://{{ .Release.Name }}-opa-service:8181"
+  value: "http://{{ tpl .Values.cvat.opa.serviceName . }}:8181"
 
 {{- if .Values.analytics.enabled}}
 - name: CVAT_ANALYTICS
@@ -131,7 +145,12 @@ The name of the service account to use for backend pods
 - name: DJANGO_LOG_SERVER_HOST
   value: "{{ .Release.Name }}-vector"
 - name: DJANGO_LOG_SERVER_PORT
-  value: "8282"
+  {{- /* The port vector listens on: one value, so the sender and the receiver cannot drift. */}}
+  {{- $port := 8282 }}
+  {{- with .Values.vector.service.ports }}
+  {{- $port = (index . 0).port | default 8282 }}
+  {{- end }}
+  value: "{{ $port }}"
 - name: CLICKHOUSE_HOST
   valueFrom:
     secretKeyRef:
@@ -165,7 +184,7 @@ The name of the service account to use for backend pods
 - name: CVAT_SERVERLESS
   value: "1"
 - name: CVAT_NUCLIO_HOST
-  value: "{{ .Release.Name }}-nuclio-dashboard"
+  value: "{{ tpl .Values.nuclio.dashboard.host . }}"
 - name: CVAT_NUCLIO_FUNCTION_NAMESPACE
   value: "{{ .Release.Namespace }}"
 {{- end }}
@@ -174,22 +193,32 @@ The name of the service account to use for backend pods
 - name: {{ $envName | toYaml }}
   value: {{ tpl $envValueTemplate $ | toYaml }}
 {{- end }}
+- name: POD_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+- name: POD_NAMESPACE
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.namespace
 {{- end }}
 
 {{- define "cvat.backend.initContainers" -}}
 {{- $localValues := .Values.cvat.backend.server }}
-{{- if .Values.cvat.backend.permissionFix.enabled -}}
+{{- $fix := .Values.cvat.backend.permissionFix -}}
+{{- if $fix.enabled -}}
+{{- if and (not $fix.commandOverride) (not $fix.paths) -}}
+{{- fail "cvat.backend.permissionFix is enabled but sets neither paths nor commandOverride, so it would run chmod with no operand" -}}
+{{- end -}}
 - name: user-data-permission-fix
-  image: {{ .Values.cvat.backend.permissionFix.image }}:{{ .Values.cvat.backend.permissionFix.tag }}
-  imagePullPolicy: {{ .Values.cvat.backend.permissionFix.imagePullPolicy }}
-  command: ["/bin/sh", "-c"]
-  args:
-  {{- if not .Values.cvat.backend.permissionFix.commandOverride -}}
-  {{- with join " " .Values.cvat.backend.permissionFix.paths }}
-    - "chmod -R 777 {{ . }}"
-  {{- end -}}
-  {{ else }}
-  {{- toYaml .Values.cvat.backend.permissionFix.commandOverride | nindent 3 }}
+  image: {{ $fix.image }}:{{ $fix.tag }}
+  imagePullPolicy: {{ $fix.imagePullPolicy }}
+  {{- if $fix.commandOverride }}
+  command:
+  {{- toYaml $fix.commandOverride | nindent 2 }}
+  {{- else }}
+  command:
+  {{- toYaml (concat (list "/bin/chmod" "-R" "777") $fix.paths) | nindent 2 }}
   {{- end }}
   {{- with merge $localValues.resources .Values.cvat.backend.resources }}
   resources:

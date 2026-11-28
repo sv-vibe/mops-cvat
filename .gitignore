@@ -37,10 +37,11 @@ yarn-error.log*
 /tests/.nyc_output
 .idea/
 
-#Ignore helm-related files
-/helm-chart/Chart.lock
+# Site-specific Helm overrides and Docker image transfer archives
 /helm-chart/values.*.yaml
-/helm-chart/charts/*
+/values.*.yaml
+/nuclio.values.*.yaml
+/*.tar.gz
 
 #Ignore website temp files
 /site/public/

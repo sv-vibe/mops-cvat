@@ -117,7 +117,7 @@ spec:
       labels:
         {{- include "cvat.labels" . | nindent 8 }}
         app: cvat-app
-        tier: kvrocks
+        tier: {{ .Values.cvat.kvrocks.defaultStorage.pvcTierLabel | default "kvrocks" | quote }}
       {{- with .Values.cvat.kvrocks.defaultStorage.annotations }}
       annotations:
         {{- toYaml . | nindent 8 }}

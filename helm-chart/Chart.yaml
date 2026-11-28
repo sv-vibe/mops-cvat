@@ -31,11 +31,6 @@ dependencies:
     repository: https://charts.bitnami.com/bitnami
     condition: postgresql.enabled
 
-  - name: nuclio
-    version: "0.22.*"
-    repository: https://nuclio.github.io/nuclio/charts
-    condition: nuclio.enabled
-
   - name: vector
     version: "0.19.*"
     repository: https://helm.vector.dev
