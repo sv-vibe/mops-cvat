@@ -454,6 +454,21 @@ def session_start(
             --stop-services --start-services --rebuild --cleanup --dumpdb""")
 
     if platform == "local":
+        lakefs_tests = list((cvat_root_dir / "tests/python/rest_api").glob("test_lakefs*.py"))
+        selected_paths = [Path(arg.split("::", 1)[0]).resolve() for arg in session.config.args]
+        if (
+            start
+            or stop
+            or any(
+                path == test or path in test.parents
+                for path in selected_paths
+                for test in lakefs_tests
+            )
+        ):
+            extra_dc_files = [
+                *(extra_dc_files or []),
+                cvat_root_dir / "tests/docker-compose.lakefs.yml",
+            ]
         local_start(
             start,
             stop,

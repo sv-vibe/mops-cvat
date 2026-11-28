@@ -8,6 +8,7 @@ from pytest_cases import NOT_USED
 # Force execution of fixture definitions
 from shared.fixtures.data import *  # pylint: disable=wildcard-import
 from shared.fixtures.init import *  # pylint: disable=wildcard-import
+from shared.fixtures.lakefs import lakefs_dataset  # noqa: F401
 from shared.fixtures.s3 import *  # pylint: disable=wildcard-import
 from shared.fixtures.util import *  # pylint: disable=wildcard-import
 

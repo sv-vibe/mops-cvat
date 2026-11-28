@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,13 +16,13 @@ ASSETS_DIR = (ROOT_DIR / "assets").resolve()
 SHARE_DIR = (ROOT_DIR.parents[1] / "mounted_file_share").resolve()
 # Suppress the warning from Bandit about hardcoded passwords
 USER_PASS = "!Q@W#E$R"  # nosec
-BASE_URL = "http://localhost:8080"
+BASE_URL = os.getenv("CVAT_TEST_SERVER_URL", "http://localhost:8080").rstrip("/")
 API_URL = BASE_URL + "/api/"
 
 # MiniIO settings
-MINIO_KEY = "minio_access_key"
-MINIO_SECRET_KEY = "minio_secret_key"  # nosec
-MINIO_ENDPOINT_URL = "http://localhost:9000"
+MINIO_KEY = os.getenv("CVAT_TEST_MINIO_ACCESS_KEY", "minio_access_key")
+MINIO_SECRET_KEY = os.getenv("CVAT_TEST_MINIO_SECRET_KEY", "minio_secret_key")  # nosec
+MINIO_ENDPOINT_URL = os.getenv("CVAT_TEST_MINIO_URL", "http://localhost:9000")
 IMPORT_EXPORT_BUCKET_ID = 3
 
 

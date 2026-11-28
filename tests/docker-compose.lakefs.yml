@@ -1,0 +1,35 @@
+x-allow-lakefs: &allow-lakefs
+  environment:
+    CVAT_LAKEFS_ORIGINALS_PREFIXES: s3://cvat-lakefs-test-originals/immutable/
+  depends_on:
+    - lakefs
+  volumes:
+    - ./tests/allow_lakefs.sh:/etc/cvat/init.d/allow_lakefs.sh:ro
+
+services:
+  cvat_server: *allow-lakefs
+  cvat_worker_export: *allow-lakefs
+  cvat_worker_import: *allow-lakefs
+  cvat_worker_chunks: *allow-lakefs
+
+  lakefs:
+    image: ${CVAT_TEST_LAKEFS_IMAGE:-treeverse/lakefs:1.50.0}
+    depends_on:
+      - minio
+    environment:
+      LAKEFS_DATABASE_TYPE: local
+      LAKEFS_AUTH_ENCRYPT_SECRET_KEY: cvat-test-lakefs-encryption-key
+      LAKEFS_BLOCKSTORE_TYPE: s3
+      LAKEFS_BLOCKSTORE_S3_REGION: us-east-1
+      LAKEFS_BLOCKSTORE_S3_ENDPOINT: http://minio:9000
+      LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE: 'true'
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID: minio_access_key
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY: minio_secret_key
+      LAKEFS_INSTALLATION_USER_NAME: cvat-test
+      LAKEFS_INSTALLATION_ACCESS_KEY_ID: ${CVAT_TEST_LAKEFS_ACCESS_KEY:-cvat-test-lakefs-key}
+      LAKEFS_INSTALLATION_SECRET_ACCESS_KEY: ${CVAT_TEST_LAKEFS_SECRET_KEY:-cvat-test-lakefs-secret}
+      LAKEFS_STATS_ENABLED: 'false'
+    ports:
+      - '127.0.0.1:${CVAT_TEST_LAKEFS_PORT:-18000}:8000'
+    networks:
+      - cvat
