@@ -7,3 +7,13 @@
 | Image tag | The registry tag selected at build time and supplied in the Helm values for the server and UI. The server, initializer and workers use the same server image. |
 | Backend data volume | The persistent volume shared by the backend and data-processing workers. It contains uploaded media, keys and logs. PostgreSQL stores the corresponding CVAT objects and annotations. |
 | Analytics | CVAT's stock event pipeline through Vector and ClickHouse, with dashboards served by Grafana. |
+
+## lakeFS dataset publication
+
+**Working repository** — The lakeFS repository attached to CVAT for its working data. CVAT is its sole writer.
+
+**Publication repository** — The lakeFS repository where dataset consumers read published versions and authorized tools can update annotations.
+
+**Published dataset version** — The images, labels, class mapping and split membership visible together at a particular publication repository commit.
+
+**Reannotation** — Revising labels for a source image already present in a dataset. The image retains its established dataset path across CVAT tasks.
