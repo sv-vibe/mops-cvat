@@ -22,9 +22,9 @@ SOURCE, DEST = "working", "training"
 PATHS = ("yard/truck.jpg", "dock/boat.jpg")
 BOXES = {PATHS[0]: [150, 150, 460, 295], PATHS[1]: [95, 74, 430, 308]}
 FILE = Path("/state/workflow.json")
+RECEIPT = Path("/state/auto-publication.json")
 CVAT = "http://cvat-server:8080/api"
 LAKE = "http://lakefs:8000/api/v1/repositories"
-LAKE_AUTH = (os.environ["LAKEFS_KEY"], os.environ["LAKEFS_PASSWORD"])
 AUTH = ("presenter", os.environ["CVAT_PASSWORD"])
 state = {}
 
@@ -37,14 +37,15 @@ def save(**changes):
 
 
 def request(method, url, *, missing=False, **kwargs):
-    auth = AUTH if url.startswith(CVAT + "/") else LAKE_AUTH
+    auth = AUTH if url.startswith(CVAT + "/") else (os.environ["LAKEFS_KEY"], os.environ["LAKEFS_PASSWORD"])
     res = requests.request(method, url, auth=auth, timeout=60, **kwargs)
     if missing and res.status_code == 404:
         return None
     if not res.ok:
         detail = res.text[:1200]
-        for value in (*LAKE_AUTH, AUTH[1], os.environ["MINIO_PASSWORD"]):
-            detail = detail.replace(value, "***")
+        for key in ("LAKEFS_KEY", "LAKEFS_PASSWORD", "CVAT_PASSWORD", "MINIO_PASSWORD"):
+            if value := os.environ.get(key):
+                detail = detail.replace(value, "***")
         raise RuntimeError(f"{method} {res.request.path_url}: HTTP {res.status_code}: {detail}")
     return res
 
@@ -200,8 +201,8 @@ def attach(role, repo):
             "provider_type": "LAKEFS",
             "resource": repo,
             "credentials_type": "KEY_SECRET_KEY_PAIR",
-            "key": LAKE_AUTH[0],
-            "secret_key": LAKE_AUTH[1],
+            "key": os.environ["LAKEFS_KEY"],
+            "secret_key": os.environ["LAKEFS_PASSWORD"],
             "specific_attributes": urlencode(attrs),
         },
     )
@@ -264,6 +265,74 @@ def label(key):
     return "labels/train/" + key.rsplit(".", 1)[0] + ".txt"
 
 
+def publish(task, target, token):
+    return cv(
+        "POST",
+        f"tasks/{task}/dataset/export",
+        params={
+            "layout": "files",
+            "format": FORMAT,
+            "save_images": "true",
+            "location": "cloud_storage",
+            "cloud_storage_id": target,
+            "publication_id": token,
+        },
+    )["rq_id"]
+
+
+def accepted(job):
+    current = cv("GET", f"jobs/{job}")
+    return current["stage"] == "acceptance" and current["state"] == "completed"
+
+
+def read_receipt():
+    return json.loads(RECEIPT.read_text()) if RECEIPT.exists() else {}
+
+
+def save_receipt(receipt):
+    temporary = RECEIPT.with_suffix(".tmp")
+    temporary.write_text(json.dumps(receipt))
+    temporary.replace(RECEIPT)
+
+
+def auto_export():
+    receipt = read_receipt()
+    while True:
+        config = json.loads(FILE.read_text()) if FILE.exists() else {}
+        if assignment := config.get("auto_token"):
+            ready = accepted(config["job"])
+            if receipt.get("assignment") != assignment or (receipt.get("commit") and not ready):
+                # Record the cycle before POST so a lost response or restart uses the same UUID.
+                receipt = {"assignment": assignment, "token": str(uuid.uuid4())}
+                save_receipt(receipt)
+                print(f"Watching job {config['job']} for completed acceptance", flush=True)
+            if ready and "commit" not in receipt:
+                rq = publish(config["prepared"], config["target"], receipt["token"])
+                print(f"Accepted job {config['job']}, submitted export {rq}", flush=True)
+                result = wait_cvat(rq)["publication_result"]
+                if result["outcome"] != "published":
+                    raise RuntimeError(f"Automatic export ended with {result['outcome']}")
+                receipt.update(request=rq, commit=result["commit_id"])
+                save_receipt(receipt)
+                print(f"Published {result['commit_id']}", flush=True)
+        time.sleep(2)
+
+
+def arm_auto_export(task, job, target):
+    if "auto_token" in state:
+        return
+    already_accepted = accepted(job)
+    if already_accepted and head(DEST) != state["baseline"]:
+        # An older stand may already have published this job manually.
+        return
+    shapes = annotations(task)
+    if not already_accepted and len(shapes) == 1 and shapes[0]["points"] == BOXES[PATHS[0]]:
+        shape = shapes[0]
+        shape["points"] = [108, 145, 465, 285]
+        cv("PATCH", f"jobs/{job}/annotations", params={"action": "update"}, json={"shapes": [shape]})
+    save(auto_token=str(uuid.uuid4()), target=target)
+
+
 def fill():
     seed_storage()
     source, target = attach("source", SOURCE), attach("publication", DEST)
@@ -280,18 +349,7 @@ def fill():
         cv("PATCH", f"jobs/{jid}", json={"stage": "acceptance", "state": "completed"})
         if "baseline_token" not in state:
             save(baseline_token=str(uuid.uuid4()))
-        rq = cv(
-            "POST",
-            f"tasks/{tid}/dataset/export",
-            params={
-                "layout": "files",
-                "format": FORMAT,
-                "save_images": "true",
-                "location": "cloud_storage",
-                "cloud_storage_id": target,
-                "publication_id": state["baseline_token"],
-            },
-        )["rq_id"]
+        rq = publish(tid, target, state["baseline_token"])
         result = wait_cvat(rq)["publication_result"]
         assert result["outcome"] == "published" and result["commit_id"] == head(DEST), result
         save(baseline=result["commit_id"], baseline_request=rq)
@@ -327,14 +385,27 @@ def fill():
             wait_cvat(rq)
         assert len(annotations(edit)) == 1, "Expected one imported rectangle"
         save(prepared=edit, job=job)
+    arm_auto_export(edit, job, target)
     print(f"Job: http://localhost:{os.environ['CVAT_PORT']}/tasks/{edit}/jobs/{job}")
+    print(f"Acceptance: http://localhost:{os.environ['CVAT_PORT']}/tasks/{edit}")
     root = f"http://localhost:{os.environ['LAKEFS_PORT']}/repositories/{DEST}"
     print(f"Baseline: {root}/commits/{base}\nDestination: {root}/objects?ref=main")
 
 
 def verify():
     base, edit = state["baseline"], state["prepared"]
+    assignment = state.get("auto_token")
+    if assignment:
+        if not accepted(state["job"]):
+            raise RuntimeError("Save the rectangle and set the job to acceptance / completed")
+        receipt = wait_for(
+            read_receipt,
+            lambda r: r.get("assignment") == assignment and r.get("commit"),
+            "automatic export (stand.sh logs auto-export)",
+        )
     final = head(DEST)
+    if assignment:
+        assert final == receipt["commit"], "The automatic publication is not the destination head"
     assert final != base, "Publish the edited job first"
     matches = [
         r
@@ -342,6 +413,7 @@ def verify():
         if r["operation"].get("task_id") == edit
         and r["status"] == "finished"
         and (r.get("publication_result") or {}).get("commit_id") == final
+        and (not assignment or (r["id"] == receipt["request"] and r["operation"]["publication_id"] == receipt["token"]))
     ]
     assert matches, "No finished reannotation export matches the destination head"
     for ref, token in ((base, state["baseline_token"]), (final, matches[0]["operation"]["publication_id"])):
@@ -367,6 +439,12 @@ def verify():
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "auto-export":
+        with open("/state/auto-export.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            # Compose restarts this process after transport or worker failures.
+            auto_export()
+        sys.exit(0)
     with open("/state/workflow.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if FILE.exists():

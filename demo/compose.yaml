@@ -118,6 +118,16 @@ services:
       LAKEFS_EMAIL_SUBSCRIPTION_ENABLED: "false"
       LAKEFS_STATS_ENABLED: "false"
     volumes: [metadata:/home/lakefs, ./lakefs.yaml:/etc/lakefs-demo.yaml:ro]
+  auto-export:
+    image: ${SERVER_IMAGE}
+    user: "0:0"
+    entrypoint: [python, /demo/workflow.py, auto-export]
+    restart: unless-stopped
+    depends_on:
+      cvat-server: {condition: service_healthy}
+    environment:
+      CVAT_PASSWORD: ${CVAT_PASSWORD}
+    volumes: [./workflow.py:/demo/workflow.py:ro, state:/state]
   client:
     profiles: [tools]
     image: ${SERVER_IMAGE}
