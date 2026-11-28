@@ -55,7 +55,11 @@ class PublicationRecoveryTest(TestCase):
         self.api.head.return_value = "external"
         history = {
             "commits/external": {
-                "metadata": {publisher.OPERATION_KEY: str(op.pk)},
+                "metadata": {
+                    publisher.OPERATION_KEY: str(op.pk),
+                    "cvat_expected_base": "published",
+                    "cvat-confirmation": op.snapshot["confirmation"],
+                },
                 "parents": ["published"],
             },
             "commits/published": {

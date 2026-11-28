@@ -358,6 +358,7 @@ class RepositoryTree:
 
 
 def find_publication(api, head, op):
+    confirmed = None
     current = head
     while current != op.base:
         commit = api.request("GET", f"commits/{current}").json()
@@ -367,13 +368,14 @@ def find_publication(api, head, op):
             and metadata.get("cvat-confirmation") == op.snapshot["confirmation"]
             and commit["parents"] == [metadata.get("cvat_expected_base")]
         ):
-            return current
+            # Later external commits may copy the original merge metadata.
+            confirmed = current
         if not commit["parents"]:
             raise PublicationError(
                 "Publication base is no longer in destination first-parent history"
             )
         current = commit["parents"][0]
-    return None
+    return confirmed
 
 
 def prepare(requested):
