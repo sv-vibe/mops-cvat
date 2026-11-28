@@ -37,6 +37,12 @@ if [ "${#set_args[@]}" -gt 0 ]; then
     echo "inputs from the environment: ${set_args[*]}" >&2
 fi
 
+# BuildKit mounts these files only on the relevant instructions.
+for key in CA_FILE NPM_CONFIG_FILE NPM_TOKEN_FILE; do
+    if [[ -n "${!key:-}" ]]; then
+        build_args+=(--secret "id=$key,src=${!key}")
+    fi
+done
 DOCKER_BUILDKIT=1 docker build \
     "${build_args[@]}" \
     -f Dockerfile.ui \

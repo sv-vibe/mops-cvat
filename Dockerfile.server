@@ -63,9 +63,9 @@ USER root
 # runs only in the stages based on the Python base. The timeouts and retries cover an artifact
 # server's slow TLS handshakes; they are part of that config, so a public build keeps cargo's own
 # defaults.
-RUN if [ -n "$CARGO_INDEX" ]; then \
-        printf '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "%s"\n\n[net]\nretry = 5\n\n[http]\ntimeout = 300\n' \
-            "$CARGO_INDEX" > /usr/local/cargo/config.toml; \
+RUN if [ -n "$CARGO_INDEX" ] && [ "$CARGO_INDEX" != sparse+https://index.crates.io/ ]; then \
+        printf '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "%s"\n\n[registries.mirror]\nindex = "%s"\ncredential-provider = "cargo:token"\n\n[net]\nretry = 5\n\n[http]\ntimeout = 300\n' \
+            "$CARGO_INDEX" "$CARGO_INDEX" > /usr/local/cargo/config.toml; \
     fi
 
 FROM ${BASE_IMAGE} AS build-image-base
@@ -83,7 +83,10 @@ ARG APT_SECURITY_REMOTE
 # mirrors instead; its Release files are signed by the Debian keys the base already carries, so
 # the stock keyring is used rather than trusted=yes. non-free is named up front because unrar and
 # libclamunrar live there (installed in the runtime stage below).
-RUN if [ -n "$APT_REMOTE" ]; then \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=APT_AUTH_FILE,target=/etc/apt/auth.conf.d/site.conf \
+    if [ -s /run/secrets/ca.pem ]; then export APT_CONFIG=/tmp/site-apt.conf; echo 'Acquire::https::CaInfo "/run/secrets/ca.pem";' > "$APT_CONFIG"; fi && \
+    if [ -n "$APT_REMOTE" ]; then \
         rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; \
         printf 'Types: deb\nURIs: %s\nSuites: bookworm bookworm-updates\nComponents: main non-free\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: %s\nSuites: bookworm-security\nComponents: main non-free\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' \
             "$APT_REMOTE" "${APT_SECURITY_REMOTE:-$APT_REMOTE}" > /etc/apt/sources.list.d/mirror.sources; \
@@ -137,7 +140,10 @@ ENV FFMPEG_VERSION=8.0 \
 # error page fail the build instead of being piped into tar. GITHUB_PROXY (github.com when empty)
 # prefixes the URL, so the same line serves a public and a closed network.
 WORKDIR /tmp/openh264
-RUN curl -fsSL "${GITHUB_PROXY:-https://github.com}/cisco/openh264/archive/v${OPENH264_VERSION}.tar.gz" --output openh264.tar.gz && \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/root/.netrc \
+    if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem; fi && \
+    curl --netrc-optional -fsSL "${GITHUB_PROXY:-https://github.com}/cisco/openh264/archive/v${OPENH264_VERSION}.tar.gz" --output openh264.tar.gz && \
     echo "558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69  openh264.tar.gz" | sha256sum -c - && \
     tar -zxf openh264.tar.gz --strip-components=1 && \
     make -j${MAKE_JOBS} && make install-shared PREFIX=${PREFIX} && make clean
@@ -147,7 +153,10 @@ RUN curl -fsSL "${GITHUB_PROXY:-https://github.com}/cisco/openh264/archive/v${OP
 # but no VERSION, and configure falls back to it, so only the built libraries' release string can
 # differ from the ffmpeg.org tarball's). One URL and one checksum for both kinds of network.
 WORKDIR /tmp/ffmpeg
-RUN curl -fsSL "${GITHUB_PROXY:-https://github.com}/FFmpeg/FFmpeg/archive/refs/tags/n${FFMPEG_VERSION}.tar.gz" --output ffmpeg.tar.gz && \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/root/.netrc \
+    if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem; fi && \
+    curl --netrc-optional -fsSL "${GITHUB_PROXY:-https://github.com}/FFmpeg/FFmpeg/archive/refs/tags/n${FFMPEG_VERSION}.tar.gz" --output ffmpeg.tar.gz && \
     echo "dd4030dbfdc34d9ff255a116bdd1caade42500ac2981efa27f8b151cc54c7b9e  ffmpeg.tar.gz" | sha256sum -c - && \
     tar -zxf ffmpeg.tar.gz --strip-components=1 && \
     ./configure --disable-nonfree --disable-gpl --enable-libopenh264 --enable-libmp3lame \
@@ -165,7 +174,10 @@ RUN sed -i '/^av==/!d' /tmp/utils/dataset_manifest/requirements.txt
 
 # pip reads its index from PIP_INDEX only when that is set: an empty value would be an empty index,
 # so it is exported inside the step rather than put in the image's environment.
-RUN --mount=type=cache,target=/root/.cache/pip/http-v2 \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=PIP_NETRC_FILE,target=/root/.netrc \
+    --mount=type=cache,target=/root/.cache/pip/http-v2 \
+    if [ -s /run/secrets/ca.pem ]; then export PIP_CERT=/run/secrets/ca.pem REQUESTS_CA_BUNDLE=/run/secrets/ca.pem CARGO_HTTP_CAINFO=/run/secrets/ca.pem SSL_CERT_FILE=/run/secrets/ca.pem; fi && \
     if [ -n "$PIP_INDEX" ]; then export PIP_INDEX_URL="$PIP_INDEX" PIP_DEFAULT_TIMEOUT=300; fi && \
     python3 -m pip wheel --no-binary=av \
     -r /tmp/utils/dataset_manifest/requirements.txt \
@@ -187,7 +199,10 @@ RUN sed -i '/^av==/d' /tmp/utils/dataset_manifest/requirements.txt
 # instead (through GITHUB_PROXY when it is set, from github.com when it is not), verified against
 # its sha256, and handed to pip as a local file: one code path either way, and the archive does not
 # depend on how pip resolves URLs.
-RUN curl -fsSL "${GITHUB_PROXY:-https://github.com}/cvat-ai/datumaro/archive/6ade96fa82043fc5bccd59a27218892899fe10ce.zip" --output /tmp/datumaro.zip && \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/root/.netrc \
+    if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem; fi && \
+    curl --netrc-optional -fsSL "${GITHUB_PROXY:-https://github.com}/cvat-ai/datumaro/archive/6ade96fa82043fc5bccd59a27218892899fe10ce.zip" --output /tmp/datumaro.zip && \
     echo "8c081cdec8ca239f99af9ac158791afc22be27f4f70e5b676890a4cefc6f904c  /tmp/datumaro.zip" | sha256sum -c - && \
     sed -i 's#^datumaro @ https://github.com/cvat-ai/datumaro/archive/6ade96fa82043fc5bccd59a27218892899fe10ce.zip$#datumaro @ file:///tmp/datumaro.zip#' \
         /tmp/cvat/requirements/base.txt && \
@@ -197,7 +212,11 @@ ARG CVAT_CONFIGURATION="production"
 
 # Build lxml and xmlsec against the same Debian libxml2, as upstream does.
 # PIP_INDEX is used when it is set; empty leaves pip on PyPI.
-RUN --mount=type=cache,target=/root/.cache/pip/http-v2 \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=PIP_NETRC_FILE,target=/root/.netrc \
+    --mount=type=secret,id=CARGO_CREDENTIALS_FILE,target=/usr/local/cargo/credentials.toml \
+    --mount=type=cache,target=/root/.cache/pip/http-v2 \
+    if [ -s /run/secrets/ca.pem ]; then export PIP_CERT=/run/secrets/ca.pem REQUESTS_CA_BUNDLE=/run/secrets/ca.pem CARGO_HTTP_CAINFO=/run/secrets/ca.pem SSL_CERT_FILE=/run/secrets/ca.pem; fi && \
     if [ -n "$PIP_INDEX" ]; then export PIP_INDEX_URL="$PIP_INDEX" PIP_DEFAULT_TIMEOUT=300; fi && \
     DATUMARO_HEADLESS=1 python3 -m pip wheel --no-deps --no-binary lxml,xmlsec \
     -r /tmp/cvat/requirements/${CVAT_CONFIGURATION}.txt \
@@ -220,12 +239,16 @@ WORKDIR /tmp/smokescreen-src
 # --strip-components=1) and verified against its sha256, so the download is one line for a public
 # and a closed network alike. GO_PROXY and GOSUMDB are set only when GO_PROXY is: empty leaves the
 # toolchain on proxy.golang.org and sum.golang.org.
-RUN curl -fsSL "${GITHUB_PROXY:-https://github.com}/stripe/smokescreen/archive/eb1ac09.tar.gz" --output smokescreen.tar.gz && \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/run/secrets/archive.netrc \
+    --mount=type=secret,id=GO_NETRC_FILE,target=/root/.netrc \
+    if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem SSL_CERT_FILE=/run/secrets/ca.pem; fi && \
+    curl --netrc-optional --netrc-file /run/secrets/archive.netrc -fsSL "${GITHUB_PROXY:-https://github.com}/stripe/smokescreen/archive/eb1ac09.tar.gz" --output smokescreen.tar.gz && \
     echo "17bc5b71a6c6c24c4f0d1beb5e5486f8b22c663f79e52875d949b086846b8d4a  smokescreen.tar.gz" | sha256sum -c - && \
     tar -zxf smokescreen.tar.gz --strip-components=1 && \
     if [ -n "$GO_PROXY" ]; then export GOPROXY="$GO_PROXY" GOSUMDB=off; fi && \
-    go mod download && \
-    go build -p "$MAKE_JOBS" -o /tmp/smokescreen
+    GOTOOLCHAIN=local go mod download && go mod verify && \
+    GOTOOLCHAIN=local go build -p "$MAKE_JOBS" -o /tmp/smokescreen
 
 FROM ${BASE_IMAGE}
 # A base may default to a non-root user; the runtime stage installs packages and writes system
@@ -266,7 +289,10 @@ ENV DJANGO_SETTINGS_MODULE="cvat.settings.${CVAT_CONFIGURATION}"
 # and one sources file names the two mirrors, non-free included from the start, as in the build
 # stage above (this stage starts from BASE_IMAGE, not from build-image-base, so the file written
 # there is not inherited).
-RUN if [ -n "$APT_REMOTE" ]; then \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
+    --mount=type=secret,id=APT_AUTH_FILE,target=/etc/apt/auth.conf.d/site.conf \
+    if [ -s /run/secrets/ca.pem ]; then export APT_CONFIG=/tmp/site-apt.conf; echo 'Acquire::https::CaInfo "/run/secrets/ca.pem";' > "$APT_CONFIG"; fi && \
+    if [ -n "$APT_REMOTE" ]; then \
         rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; \
         printf 'Types: deb\nURIs: %s\nSuites: bookworm bookworm-updates\nComponents: main non-free\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: %s\nSuites: bookworm-security\nComponents: main non-free\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' \
             "$APT_REMOTE" "${APT_SECURITY_REMOTE:-$APT_REMOTE}" > /etc/apt/sources.list.d/mirror.sources; \

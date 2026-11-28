@@ -8,6 +8,12 @@
 | Backend data volume | The persistent volume shared by the backend and data-processing workers. It contains uploaded media, keys and logs. PostgreSQL stores the corresponding CVAT objects and annotations. |
 | Analytics | CVAT's stock event pipeline through Vector and ClickHouse, with dashboards served by Grafana. |
 
+## Compose demo
+
+**Demo stand** — The CVAT, lakeFS and object storage installation used to demonstrate publication and reannotation of a YOLO dataset.
+
+**Site configuration** — The operator's choices of package sources and container image locations for building and running the demo stand in a particular environment.
+
 ## lakeFS dataset publication
 
 **Working repository** — The lakeFS repository attached to CVAT for its working data. CVAT is its sole writer.

@@ -1,0 +1,4 @@
+# lakeFS 1.50 treats a zero audit interval as an immediate retry.
+# An empty check URL disables the outbound request.
+security:
+  audit_check_url: ""
