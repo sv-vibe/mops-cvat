@@ -5,6 +5,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from time import monotonic, sleep
+from urllib.parse import quote
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -555,8 +556,13 @@ def test_default_target_validates_options_and_binds_token(admin_user, lakefs_dat
     assert lake.head(lake.destination) == head
     result = post_method(user, url, None, **params)
     assert result.status_code == 202, result.text
-    completed = wait_for_request(user, result.json()["rq_id"])
+    handle = result.json()["rq_id"]
+    cancellation = post_method(user, f"requests/{quote(handle, safe='')}/cancel", None)
+    assert cancellation.status_code == 400
+    assert "publication" in cancellation.text
+    completed = wait_for_request(user, handle)
     assert completed["status"] == "finished", completed
+    assert completed["operation"]["publication_id"] == params["publication_id"]
     assert lake.read(lake.destination, "images/train/" + key) == lake.originals[key]
     _boxes(user, task, [(0, [2, 3, 18, 25])])
     _publish(user, task, target)
