@@ -83,7 +83,7 @@ ARG APT_SECURITY_REMOTE
 # mirrors instead; its Release files are signed by the Debian keys the base already carries, so
 # the stock keyring is used rather than trusted=yes. non-free is named up front because unrar and
 # libclamunrar live there (installed in the runtime stage below).
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=APT_AUTH_FILE,target=/etc/apt/auth.conf.d/site.conf \
     if [ -s /run/secrets/ca.pem ]; then export APT_CONFIG=/tmp/site-apt.conf; echo 'Acquire::https::CaInfo "/run/secrets/ca.pem";' > "$APT_CONFIG"; fi && \
     if [ -n "$APT_REMOTE" ]; then \
@@ -140,7 +140,7 @@ ENV FFMPEG_VERSION=8.0 \
 # error page fail the build instead of being piped into tar. GITHUB_PROXY (github.com when empty)
 # prefixes the URL, so the same line serves a public and a closed network.
 WORKDIR /tmp/openh264
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/root/.netrc \
     if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem; fi && \
     curl --netrc-optional -fsSL "${GITHUB_PROXY:-https://github.com}/cisco/openh264/archive/v${OPENH264_VERSION}.tar.gz" --output openh264.tar.gz && \
@@ -153,7 +153,7 @@ RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
 # but no VERSION, and configure falls back to it, so only the built libraries' release string can
 # differ from the ffmpeg.org tarball's). One URL and one checksum for both kinds of network.
 WORKDIR /tmp/ffmpeg
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/root/.netrc \
     if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem; fi && \
     curl --netrc-optional -fsSL "${GITHUB_PROXY:-https://github.com}/FFmpeg/FFmpeg/archive/refs/tags/n${FFMPEG_VERSION}.tar.gz" --output ffmpeg.tar.gz && \
@@ -174,7 +174,7 @@ RUN sed -i '/^av==/!d' /tmp/utils/dataset_manifest/requirements.txt
 
 # pip reads its index from PIP_INDEX only when that is set: an empty value would be an empty index,
 # so it is exported inside the step rather than put in the image's environment.
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=PIP_NETRC_FILE,target=/root/.netrc \
     --mount=type=secret,id=CARGO_CREDENTIALS_FILE,target=/usr/local/cargo/credentials.toml \
     --mount=type=cache,target=/root/.cache/pip/http-v2 \
@@ -200,7 +200,7 @@ RUN sed -i '/^av==/d' /tmp/utils/dataset_manifest/requirements.txt
 # instead (through GITHUB_PROXY when it is set, from github.com when it is not), verified against
 # its sha256, and handed to pip as a local file: one code path either way, and the archive does not
 # depend on how pip resolves URLs.
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/root/.netrc \
     if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem; fi && \
     curl --netrc-optional -fsSL "${GITHUB_PROXY:-https://github.com}/cvat-ai/datumaro/archive/6ade96fa82043fc5bccd59a27218892899fe10ce.zip" --output /tmp/datumaro.zip && \
@@ -213,7 +213,7 @@ ARG CVAT_CONFIGURATION="production"
 
 # Build lxml and xmlsec against the same Debian libxml2, as upstream does.
 # PIP_INDEX is used when it is set; empty leaves pip on PyPI.
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=PIP_NETRC_FILE,target=/root/.netrc \
     --mount=type=secret,id=CARGO_CREDENTIALS_FILE,target=/usr/local/cargo/credentials.toml \
     --mount=type=cache,target=/root/.cache/pip/http-v2 \
@@ -240,7 +240,7 @@ WORKDIR /tmp/smokescreen-src
 # --strip-components=1) and verified against its sha256, so the download is one line for a public
 # and a closed network alike. GO_PROXY and GOSUMDB are set only when GO_PROXY is: empty leaves the
 # toolchain on proxy.golang.org and sum.golang.org.
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=ARCHIVE_NETRC_FILE,target=/run/secrets/archive.netrc \
     --mount=type=secret,id=GO_NETRC_FILE,target=/root/.netrc \
     if [ -s /run/secrets/ca.pem ]; then export CURL_CA_BUNDLE=/run/secrets/ca.pem SSL_CERT_FILE=/run/secrets/ca.pem; fi && \
@@ -290,7 +290,7 @@ ENV DJANGO_SETTINGS_MODULE="cvat.settings.${CVAT_CONFIGURATION}"
 # and one sources file names the two mirrors, non-free included from the start, as in the build
 # stage above (this stage starts from BASE_IMAGE, not from build-image-base, so the file written
 # there is not inherited).
-RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem,mode=0444 \
     --mount=type=secret,id=APT_AUTH_FILE,target=/etc/apt/auth.conf.d/site.conf \
     if [ -s /run/secrets/ca.pem ]; then export APT_CONFIG=/tmp/site-apt.conf; echo 'Acquire::https::CaInfo "/run/secrets/ca.pem";' > "$APT_CONFIG"; fi && \
     if [ -n "$APT_REMOTE" ]; then \
