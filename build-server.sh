@@ -192,6 +192,12 @@ else
     echo "this docker client predates --provenance: building without the flag" >&2
 fi
 
+# BuildKit mounts these files only on the relevant instructions.
+for key in CA_FILE APT_AUTH_FILE PIP_NETRC_FILE CARGO_CREDENTIALS_FILE GO_NETRC_FILE ARCHIVE_NETRC_FILE; do
+    if [[ -n "${!key:-}" ]]; then
+        build_args+=(--secret "id=$key,src=${!key}")
+    fi
+done
 DOCKER_BUILDKIT=1 docker build \
     "${build_flags[@]}" \
     "${build_args[@]}" \

@@ -1,0 +1,128 @@
+x-backend: &backend
+  image: ${SERVER_IMAGE}
+  depends_on: [db, redis, kvrocks, lakefs, opa]
+  environment:
+    CVAT_POSTGRES_HOST: db
+    CVAT_POSTGRES_PASSWORD: ${DB_PASSWORD}
+    CVAT_REDIS_INMEM_HOST: redis
+    CVAT_REDIS_INMEM_PORT: "6379"
+    CVAT_REDIS_ONDISK_HOST: kvrocks
+    CVAT_REDIS_ONDISK_PORT: "6666"
+    CVAT_NUM_PROXIES: "1"
+    CVAT_ANALYTICS: "0"
+    CVAT_LAKEFS_ORIGINALS_PREFIXES: s3://originals/immutable/
+    ALLOWED_HOSTS: "*"
+    SMOKESCREEN_OPTS: ""
+    NUMPROCS: "1"
+  volumes:
+    - data:/home/django/data
+    - keys:/home/django/keys
+    - logs:/home/django/logs
+    - ./allow-lakefs.sh:/etc/cvat/init.d/allow-lakefs.sh:ro
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE}
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_DB: cvat
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [db:/var/lib/postgresql/data]
+  redis:
+    image: ${REDIS_IMAGE}
+    command: [redis-server, --save, "60", "100", --appendonly, "yes"]
+    volumes: [redis:/data]
+  kvrocks:
+    image: ${KVROCKS_IMAGE}
+    init: true
+    command: [--compact-cron, "0 3 * * *"]
+    volumes: [kvrocks:/var/lib/kvrocks]
+  opa:
+    image: ${OPA_IMAGE}
+    command:
+      - run
+      - --server
+      - --addr=:8181
+      - --log-level=error
+      - --set=services.cvat.url=http://cvat-server:8080
+      - --set=bundles.cvat.service=cvat
+      - --set=bundles.cvat.resource=/api/auth/rules
+      - --set=bundles.cvat.polling.min_delay_seconds=5
+      - --set=bundles.cvat.polling.max_delay_seconds=15
+  cvat-server:
+    <<: *backend
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/server/health/"]
+      interval: 8s
+      timeout: 6s
+      retries: 25
+    command: init run server nginx
+  worker:
+    <<: *backend
+    healthcheck:
+      test: ["CMD", "django-admin", "workerprobe", "export", "import", "chunks", "--expected-num-workers", "1"]
+      interval: 20s
+      timeout: 15s
+      retries: 12
+    command: run worker import export chunks annotation
+  ui:
+    image: ${UI_IMAGE}
+  router:
+    image: ${TRAEFIK_IMAGE}
+    command: [--entrypoints.web.address=:8080, --providers.file.filename=/etc/traefik/routes.yaml, --global.checknewversion=false, --global.sendanonymoususage=false]
+    volumes: [./routes.yaml:/etc/traefik/routes.yaml:ro]
+    ports: ["127.0.0.1:${CVAT_PORT}:8080"]
+  minio:
+    image: ${MINIO_IMAGE}
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: stand-minio
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
+    volumes: [objects:/data]
+  lakefs:
+    image: ${LAKEFS_IMAGE}
+    depends_on: [minio]
+    environment:
+      LAKEFS_DATABASE_TYPE: local
+      LAKEFS_DATABASE_LOCAL_PATH: /home/lakefs/metadata
+      LAKEFS_AUTH_ENCRYPT_SECRET_KEY: ${LAKEFS_ENCRYPTION}
+      LAKEFS_BLOCKSTORE_TYPE: s3
+      LAKEFS_BLOCKSTORE_S3_REGION: us-east-1
+      LAKEFS_BLOCKSTORE_S3_ENDPOINT: http://minio:9000
+      LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE: "true"
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID: stand-minio
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
+      LAKEFS_INSTALLATION_USER_NAME: presenter
+      LAKEFS_INSTALLATION_ACCESS_KEY_ID: ${LAKEFS_KEY}
+      LAKEFS_INSTALLATION_SECRET_ACCESS_KEY: ${LAKEFS_PASSWORD}
+      LAKEFS_ACTIONS_ENABLED: "true"
+      LAKEFS_SECURITY_CHECK_LATEST_VERSION: "false"
+      LAKEFS_SECURITY_AUDIT_CHECK_INTERVAL: "0s"
+      LAKEFS_USAGE_REPORT_ENABLED: "false"
+      LAKEFS_STATS_ENABLED: "false"
+    volumes: [metadata:/home/lakefs]
+    ports: ["127.0.0.1:${LAKEFS_PORT}:8000"]
+  client:
+    profiles: [tools]
+    image: ${SERVER_IMAGE}
+    user: "0:0"
+    entrypoint: [python, /demo/workflow.py]
+    environment:
+      MINIO_PASSWORD: ${MINIO_PASSWORD}
+      LAKEFS_KEY: ${LAKEFS_KEY}
+      LAKEFS_PASSWORD: ${LAKEFS_PASSWORD}
+      CVAT_PASSWORD: ${CVAT_PASSWORD}
+      CVAT_PORT: ${CVAT_PORT}
+      LAKEFS_PORT: ${LAKEFS_PORT}
+    volumes: [./workflow.py:/demo/workflow.py:ro, state:/state]
+
+volumes:
+  db: {}
+  redis: {}
+  kvrocks: {}
+  data: {}
+  keys: {}
+  logs: {}
+  objects: {}
+  metadata: {}
+  state: {}

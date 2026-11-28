@@ -1,0 +1,169 @@
+"""Operate one checkout-local CVAT demo using literal site settings."""
+import json
+import os
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+SOURCES = "APT_REMOTE APT_SECURITY_REMOTE PIP_INDEX GO_PROXY CARGO_INDEX NPM_REGISTRY GITHUB_PROXY".split()
+BASES = "BASE_IMAGE RUST_IMAGE GOLANG_IMAGE NODE_IMAGE NGINX_IMAGE".split()
+OUTPUTS = ["SERVER_IMAGE", "UI_IMAGE"]
+RUNTIME = OUTPUTS + "POSTGRES_IMAGE REDIS_IMAGE KVROCKS_IMAGE OPA_IMAGE TRAEFIK_IMAGE LAKEFS_IMAGE MINIO_IMAGE".split()
+
+
+def read_env(path):
+    values = {}
+    for number, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        if not sep or not re.fullmatch("[A-Z][A-Z_0-9]*", key) or key in values:
+            sys.exit(f"{path.name}:{number}: invalid or repeated setting")
+        values[key] = value.strip()
+    return values
+
+
+def configuration(build):
+    defaults = read_env(HERE / "demo.env.example")
+    site = Path(os.environ.get("DEMO_ENV_FILE", HERE / "demo.env")).resolve()
+    if "DEMO_ENV_FILE" in os.environ and not site.is_file():
+        sys.exit("DEMO_ENV_FILE is unavailable")
+    custom = read_env(site) if site.exists() else {}
+    cfg = defaults | custom
+    errors = [f"unknown setting {k}" for k in custom.keys() - defaults.keys()]
+    if cfg["CLOSED_SITE"] not in ("0", "1"):
+        errors.append("CLOSED_SITE must be 0 or 1")
+    closed = cfg["CLOSED_SITE"] == "1"
+    allowed = {h.strip().lower() for h in cfg["APPROVED_HOSTS"].split(",") if h.strip()}
+    if closed and not allowed:
+        errors.append("APPROVED_HOSTS is empty")
+    for key in (BASES + OUTPUTS + SOURCES if build else RUNTIME):
+        value = cfg[key]
+        if not value:
+            errors.append(f"{key} is empty")
+            continue
+        if key in SOURCES:
+            url = urlsplit(value.removeprefix("sparse+") if key == "CARGO_INDEX" else value)
+            if url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.query or url.fragment or re.search(r"[\s|,\\]", value):
+                errors.append(f"{key} needs a single credential-free HTTP(S) source")
+                continue
+            host = url.hostname
+        else:
+            if not re.fullmatch(r"[a-zA-Z0-9./:_-]+(?:@sha256:[0-9a-f]{64})?", value) or "://" in value or (build and key in OUTPUTS and "@" in value):
+                errors.append(f"{key} needs a valid image reference (build outputs require tags)")
+                continue
+            parts = value.split("/", 1)
+            first = parts[0]
+            host = first.split(":")[0] if len(parts) == 2 and ("." in first or ":" in first or first == "localhost") else "docker.io"
+        if closed and host.lower() not in allowed:
+            errors.append(f"{key}: unapproved host {host}")
+    if build:
+        for key in [k for k in defaults if k.endswith("_FILE") and cfg[k]]:
+            path = (site.parent / cfg[key]).resolve()
+            if not path.is_file() or not os.access(path, os.R_OK):
+                errors.append(f"{key}: file unavailable")
+            cfg[key] = str(path)
+    if not re.fullmatch(r"cvat-demo-[a-z0-9][a-z0-9-]*", cfg["DEMO_PROJECT"]):
+        errors.append("DEMO_PROJECT must start with cvat-demo- and use lowercase letters, digits or hyphens")
+    ports = [cfg[k] for k in ("CVAT_PORT", "LAKEFS_PORT")]
+    if len(set(ports)) != 2 or any(not p.isdecimal() or not 0 < int(p) < 65536 for p in ports):
+        errors.append("CVAT_PORT and LAKEFS_PORT must be distinct valid ports")
+    if errors:
+        sys.exit("\n".join(errors))
+    return cfg
+
+
+def credentials(project):
+    directory = HERE / ".local" / project
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / "credentials.json"
+    if not path.exists():
+        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as f:
+            keys = ("CVAT_PASSWORD", "MINIO_PASSWORD", "DB_PASSWORD", "LAKEFS_ENCRYPTION", "LAKEFS_KEY", "LAKEFS_PASSWORD")
+            json.dump({key: secrets.token_hex(10 if key == "LAKEFS_KEY" else 20) for key in keys}, f)
+        try:
+            os.link(f.name, path)
+        except FileExistsError:
+            pass
+        finally:
+            os.unlink(f.name)
+    return json.loads(path.read_text())
+
+
+def main(command, *args):
+    cfg = configuration(command == "build")
+    project = cfg["DEMO_PROJECT"]
+    env = os.environ | cfg
+    # Prevent unrelated Compose overrides or automatic .env discovery.
+    prefix = ["docker", "compose", "--env-file", "/dev/null", "-p", project, "-f", str(HERE / "compose.yaml")]
+
+    def run(argv, **kw):
+        return subprocess.run(argv, env=env, check=True, **kw)
+
+    def compose(*argv, **kw):
+        return run(prefix + list(argv), **kw)
+
+    if command == "build":
+        for image, script in zip(OUTPUTS, ("build-server.sh", "build-ui.sh")):
+            env.update(IMAGE=cfg[image], SAVE="0")
+            run([str(HERE.parent / script)])
+        return
+    if command not in ("preflight", "images", "up", "down", "status", "reset", "fill", "verify"):
+        sys.exit("Use preflight | build | images | up | status | fill | verify | down | reset PROJECT")
+    env.update(credentials(project))
+    if command == "images":
+        compose("--profile", "tools", "config", "--images")
+    elif command in ("up", "preflight"):
+        compose("version")
+        compose("--profile", "tools", "config", "--images")
+        for key in SOURCES:
+            url = urlsplit(cfg[key].removeprefix("sparse+"))
+            print(f"{key}: {url.scheme}://{url.hostname or '(unset)'} (build only)", flush=True)
+        for name, key in (("router", "CVAT_PORT"), ("lakefs", "LAKEFS_PORT")):
+            active = compose("ps", "--status", "running", "-q", name, capture_output=True).stdout
+            if not active:
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1", int(cfg[key])))
+        for key in RUNTIME:
+            ref = cfg[key]
+            if subprocess.run(["docker", "image", "inspect", ref], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+                if command == "preflight":
+                    run(["docker", "manifest", "inspect", ref], stdout=subprocess.DEVNULL)
+                else:
+                    run(["docker", "pull", ref])
+        if command == "preflight":
+            return
+        compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
+        print(f"CVAT http://localhost:{cfg['CVAT_PORT']}   lakeFS http://localhost:{cfg['LAKEFS_PORT']}")
+    elif command == "reset":
+        if args != (project,):
+            sys.exit(f"To delete this demo and all its volumes: stand.sh reset {project}")
+        compose("--profile", "tools", "down", "--volumes")
+    elif command == "status":
+        compose("ps", "-a")
+    elif command == "down":
+        compose("down")
+    else:
+        if command == "fill":
+            # The password travels through the process environment, never argv or stdout.
+            env["DJANGO_SUPERUSER_PASSWORD"] = env["CVAT_PASSWORD"]
+            compose("exec", "-T", "-e", "DJANGO_SUPERUSER_PASSWORD", "cvat-server", "bash", "-ec",
+                    """if ! django-admin shell -c 'from django.contrib.auth import get_user_model; import sys; sys.exit(not get_user_model().objects.filter(username="presenter").exists())'; then
+                    django-admin createsuperuser --noinput --username presenter --email presenter@example.invalid; fi""")
+        compose("--profile", "tools", "run", "--rm", "--no-deps", "-T", "--pull", "never", "client", command, *args)
+
+
+if __name__ == "__main__":
+    try:
+        main(*(sys.argv[1:] or ["help"]))
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+        sys.exit(f"{exc}\nInspect the named service with stand.sh status and docker compose logs.")

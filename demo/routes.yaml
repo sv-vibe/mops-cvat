@@ -1,0 +1,17 @@
+http:
+  routers:
+    api:
+      rule: PathPrefix(`/api/`) || PathPrefix(`/static/`) || PathPrefix(`/admin`) || PathPrefix(`/django-rq`)
+      service: backend
+    ui:
+      rule: PathPrefix(`/`)
+      service: frontend
+  services:
+    backend:
+      loadBalancer:
+        servers:
+          - url: http://cvat-server:8080
+    frontend:
+      loadBalancer:
+        servers:
+          - url: http://ui:8000

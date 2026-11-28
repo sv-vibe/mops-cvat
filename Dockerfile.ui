@@ -28,15 +28,10 @@ USER root
 # corepack is not part of every Node distribution (newer images drop it), so it is installed where
 # it is missing; corepack enable then creates the yarn shim that the packageManager field in
 # package.json pins. npm itself needs the registry when one is given.
-RUN if ! command -v corepack >/dev/null 2>&1; then \
-        if [ -n "$NPM_REGISTRY" ]; then \
-            npm install -g corepack --registry "$NPM_REGISTRY"; \
-        else \
-            npm install -g corepack; \
-        fi; \
-    fi && \
-    if [ -n "$NPM_REGISTRY" ]; then export COREPACK_NPM_REGISTRY="$NPM_REGISTRY"; fi && \
-    corepack enable
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+    --mount=type=secret,id=NPM_CONFIG_FILE,target=/root/.npmrc \
+    if [ -s /run/secrets/ca.pem ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca.pem; fi && \
+    if ! command -v corepack >/dev/null 2>&1; then npm install -g corepack ${NPM_REGISTRY:+--registry="$NPM_REGISTRY"}; fi && corepack enable
 
 # Install dependencies
 COPY .yarnrc.yml /tmp/
@@ -53,10 +48,15 @@ COPY cvat-data/package.json /tmp/cvat-data/
 # from COREPACK_NPM_REGISTRY; both are exported here, for this install only, when a registry is
 # given.
 WORKDIR /tmp/
-RUN if [ -n "$NPM_REGISTRY" ]; then \
+RUN --mount=type=secret,id=CA_FILE,target=/run/secrets/ca.pem \
+    --mount=type=secret,id=NPM_TOKEN_FILE,target=/run/secrets/npm-token \
+    if [ -s /run/secrets/ca.pem ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca.pem; fi && \
+    if [ -s /run/secrets/npm-token ]; then \
+        export YARN_NPM_AUTH_TOKEN="$(cat /run/secrets/npm-token)" COREPACK_NPM_TOKEN="$(cat /run/secrets/npm-token)" YARN_NPM_ALWAYS_AUTH=true; \
+    fi && if [ -n "$NPM_REGISTRY" ]; then \
         export YARN_NPM_REGISTRY_SERVER="$NPM_REGISTRY" COREPACK_NPM_REGISTRY="$NPM_REGISTRY" npm_config_registry="$NPM_REGISTRY"; \
     fi && \
-    DISABLE_HUSKY=1 yarn install --immutable
+    DISABLE_HUSKY=1 yarn install --immutable --mode=skip-build
 
 # Build source code
 COPY cvat-data/ /tmp/cvat-data/
