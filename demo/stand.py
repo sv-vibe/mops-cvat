@@ -175,13 +175,11 @@ def main(command, *args):
             env.update(IMAGE=cfg[image], SAVE="0")
             run([str(HERE.parent / script)])
         return
-    if command not in ("preflight", "images", "up", "down", "status", "reset", "fill", "verify"):
-        sys.exit("Use preflight | build | images | up | status | fill | verify | down | reset PROJECT")
+    if command not in ("preflight", "images", "up", "down", "status", "logs", "reset", "fill", "verify"):
+        sys.exit("Use preflight | build | images | up | status | logs [SERVICE] | fill | verify | down | reset PROJECT")
     env.update(credentials(project))
     # Derive a separate blockstore password, stable across upgrades of existing volumes.
-    env["BLOCKSTORE_PASSWORD"] = hmac.digest(
-        env["MINIO_PASSWORD"].encode(), b"lakefs-blockstore-v1", "sha256"
-    ).hex()
+    env["BLOCKSTORE_PASSWORD"] = hmac.digest(env["MINIO_PASSWORD"].encode(), b"lakefs-blockstore-v1", "sha256").hex()
     if command == "images":
         compose("--profile", "tools", "config", "--images")
     elif command in ("up", "preflight"):
@@ -199,12 +197,25 @@ def main(command, *args):
             except ValueError:
                 display = "(invalid build setting)"
             print(f"{key}: {display} (build only)", flush=True)
-        for name, key in (("router", "CVAT_PORT"), ("router", "LAKEFS_PORT")):
-            active = compose("ps", "--status", "running", "-q", name, capture_output=True).stdout
-            if not active:
-                with socket.socket() as sock:
-                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        router = compose("ps", "--status", "running", "-q", "router", capture_output=True, text=True).stdout.strip()
+        bindings = {}
+        if router:
+            bindings = json.loads(
+                run(
+                    ["docker", "inspect", "--format", "{{json .NetworkSettings.Ports}}", router],
+                    capture_output=True,
+                    text=True,
+                ).stdout
+            )
+        for port, key in (("8080/tcp", "CVAT_PORT"), ("8000/tcp", "LAKEFS_PORT")):
+            if any(b["HostPort"] == cfg[key] for b in bindings.get(port) or []):
+                continue
+            with socket.socket() as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
                     sock.bind(("127.0.0.1", int(cfg[key])))
+                except OSError as exc:
+                    sys.exit(f"{key}={cfg[key]} cannot bind on loopback: {exc}")
         for key in RUNTIME:
             ref = cfg[key]
             if subprocess.run(
@@ -240,6 +251,8 @@ def main(command, *args):
         if args != (project,):
             sys.exit(f"To delete this demo and all its volumes: stand.sh reset {project}")
         compose("--profile", "tools", "down", "--volumes")
+    elif command == "logs":
+        compose("logs", "--tail", "60", *args)
     elif command == "status":
         compose("ps", "-a")
     elif command == "down":
@@ -266,4 +279,4 @@ if __name__ == "__main__":
     try:
         main(*(sys.argv[1:] or ["help"]))
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
-        sys.exit(f"{exc}\nInspect the named service with stand.sh status and docker compose logs.")
+        sys.exit(f"{exc}\nFor runtime diagnostics run stand.sh status and stand.sh logs SERVICE.")
