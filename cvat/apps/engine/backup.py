@@ -248,6 +248,7 @@ class _TaskBackupBase(_BackupBase):
             "custom_segments",
             "job_file_mapping",
             "validation_layout",
+            "lakefs_source",
         }
 
         self._prepare_meta(allowed_fields, data)
@@ -777,6 +778,8 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                 data["storage"] = StorageChoice.LOCAL
             else:
                 data["storage"] = self._db_data.storage
+                if self._lightweight and self._db_data.lakefs_source:
+                    data["lakefs_source"] = self._db_data.lakefs_source
 
             if self._manifest_was_filtered:
                 del data["start_frame"]
@@ -1154,6 +1157,7 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
 
         if data_serializer.initial_data["storage"] == StorageChoice.CLOUD_STORAGE:
             db_data.storage = StorageChoice.CLOUD_STORAGE
+            db_data.lakefs_source = data_serializer.initial_data.get("lakefs_source")
             if data["client_files"] != [self.MEDIA_MANIFEST_FILENAME]:
                 raise ValidationError(f"Expected {self.MEDIA_MANIFEST_FILENAME} in backup files")
 
@@ -1176,7 +1180,7 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
 
             db_data.storage = StorageChoice.LOCAL
 
-        db_data.save(update_fields=["storage"])
+        db_data.save(update_fields=["storage", "lakefs_source"])
 
         initialize_task(db_task=self._db_task.pk, data=data.copy(), is_backup_restore=True)
         self._db_task.refresh_from_db()

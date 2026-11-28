@@ -66,6 +66,7 @@ from utils.dataset_manifest.core import (
 from utils.dataset_manifest.utils import find_related_images
 
 from .cloud_provider import HeaderFirstMediaDownloader
+from .lakefs import LakeFSStorageClient
 
 slogger = ServerLogManager(__name__)
 
@@ -1195,6 +1196,9 @@ def _filter_cloud_storage_files(
 
         data["server_files"] = filtered_files
 
+    if cloud_storage_manifest and isinstance(storage_client, LakeFSStorageClient):
+        storage_client.validate_manifest_objects(data["server_files"])
+
 
 def _detect_media_type_and_dimension(
     extractor: IMediaReader, *, source_dir: Path, db_data: models.Data
@@ -1586,6 +1590,7 @@ def initialize_task(
             model=models.CloudStorage,
             object_id=db_task.data.cloud_storage_id,
         )
+        db_data.check_cloud_storage_identity(db_data.cloud_storage)
 
     job = rq.get_current_job()
     rq_job_meta = ImportRQMeta.for_job(job)

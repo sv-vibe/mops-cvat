@@ -265,6 +265,7 @@ class TimestampedModel(models.Model):
 
 class CloudProviderChoice(TextChoices):
     AMAZON_S3 = "AWS_S3_BUCKET", "Amazon S3"
+    LAKEFS = "LAKEFS", "lakeFS"
     AZURE_BLOB_STORAGE = "AZURE_CONTAINER", "Azure Blob Storage"
     GOOGLE_CLOUD_STORAGE = "GOOGLE_CLOUD_STORAGE", "Google Cloud Storage"
 
@@ -318,6 +319,7 @@ class CloudStorage(TimestampedModel):
         max_length=29, choices=CredentialsTypeChoice.choices()
     )  # auth_type
     specific_attributes = models.CharField(max_length=1024, blank=True)
+    resolved_commit = models.CharField(max_length=64, null=True, editable=False)
     description = models.TextField(blank=True)
     organization = models.ForeignKey(
         "organizations.Organization",
@@ -336,7 +338,24 @@ class CloudStorage(TimestampedModel):
         return "{} {} {}".format(self.provider_type, self.display_name, self.id)
 
     def get_storage_dirname(self) -> Path:
-        return settings.CLOUD_STORAGE_ROOT / str(self.id)
+        dirname = settings.CLOUD_STORAGE_ROOT / str(self.id)
+        return dirname / self.resolved_commit if self.resolved_commit else dirname
+
+    @property
+    def lakefs_source_identity(self) -> dict | None:
+        from .lakefs import normalize_origin
+
+        if self.provider_type != CloudProviderChoice.LAKEFS:
+            return None
+        attrs = self.get_specific_attributes()
+        if attrs["role"] != "source" or not self.resolved_commit:
+            raise CloudStorageMissingError("A task requires a committed lakeFS source attachment")
+        return {
+            "endpoint_url": normalize_origin(attrs["endpoint_url"]),
+            "repository": self.resource,
+            "prefix": attrs.get("prefix", "").rstrip("/"),
+            "commit": self.resolved_commit,
+        }
 
     def get_specific_attributes(self):
         return parse_specific_attributes(self.specific_attributes)
@@ -357,6 +376,7 @@ class CloudStorage(TimestampedModel):
             resource=self.resource,
             credentials=Credentials.from_db(self.credentials_type, self.credentials),
             specific_attributes=self.get_specific_attributes(),
+            resolved_commit=self.resolved_commit,
         )
 
 
@@ -499,6 +519,7 @@ class Data(models.Model):
     storage = models.CharField(
         max_length=15, choices=StorageChoice.choices(), default=StorageChoice.LOCAL
     )
+    lakefs_source = models.JSONField(null=True, editable=False)
     local_storage_backing_cs = models.ForeignKey(
         CloudStorage, on_delete=models.PROTECT, null=True, related_name="+"
     )
@@ -616,6 +637,13 @@ class Data(models.Model):
                 PurePath(f.path) for f in self.related_files.all()
             ]
 
+    def check_cloud_storage_identity(self, storage: CloudStorage) -> None:
+        identity = storage.lakefs_source_identity
+        if self.lakefs_source and self.lakefs_source != identity:
+            raise CloudStorageMissingError(
+                "The attachment does not match the task's pinned lakeFS source"
+            )
+
     def get_cloud_storage_client(self) -> CloudStorageClient | None:
         from .cloud_provider import SubdirectoryCloudStorageClient
 
@@ -623,6 +651,7 @@ class Data(models.Model):
             if self.cloud_storage is None:
                 raise CloudStorageMissingError("Task is not connected to cloud storage")
 
+            self.check_cloud_storage_identity(self.cloud_storage)
             return self.cloud_storage.get_client()
 
         if self.storage == StorageChoice.LOCAL and self.local_storage_backing_cs:

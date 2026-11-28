@@ -45,6 +45,8 @@ from cvat.apps.engine.cloud_provider import (
     Status,
     get_cloud_storage_client,
 )
+from cvat.apps.engine.exceptions import CloudStorageMissingError
+from cvat.apps.engine.lakefs import validate_attributes as validate_lakefs_attributes
 from cvat.apps.engine.log import ServerLogManager
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
 from cvat.apps.engine.permissions import ProjectPermission, TaskPermission
@@ -3727,11 +3729,14 @@ class DataMetaWriteSerializer(serializers.ModelSerializer):
     def validate_cloud_storage_id(self, cloud_storage_id: int):
         try:
             db_storage: models.CloudStorage = models.CloudStorage.objects.get(id=cloud_storage_id)
+            self.instance.check_cloud_storage_identity(db_storage)
             storage_status = db_storage.get_client().get_status()
             if storage_status != Status.AVAILABLE:
                 raise serializers.ValidationError(
                     f"The specified cloud storage '{db_storage.display_name}' is not available."
                 )
+        except CloudStorageMissingError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
         except models.CloudStorage.DoesNotExist:
             raise serializers.ValidationError(
                 f"The specified cloud storage {cloud_storage_id} does not exist."
@@ -3769,7 +3774,16 @@ class DataMetaWriteSerializer(serializers.ModelSerializer):
 
         return requested_deleted_frames
 
+    @transaction.atomic
     def update(self, instance: models.Data, validated_data):
+        instance = models.Data.objects.select_for_update().get(pk=instance.pk)
+        if storage_id := validated_data.get("cloud_storage_id"):
+            storage = models.CloudStorage.objects.get(pk=storage_id)
+            try:
+                instance.check_cloud_storage_identity(storage)
+            except CloudStorageMissingError as exc:
+                raise serializers.ValidationError({"cloud_storage_id": str(exc)}) from exc
+            validated_data["lakefs_source"] = storage.lakefs_source_identity
         instance = super().update(instance, validated_data)
         db_task = models.Task.objects.filter(data=instance).first()
         if validated_data.get("cloud_storage_id"):
@@ -4323,7 +4337,15 @@ class ManifestSerializer(serializers.ModelSerializer):
         return instance.filename if instance else instance
 
 
+class LakeFSCommitField(serializers.CharField):
+    def get_attribute(self, instance):
+        if instance.provider_type != models.CloudProviderChoice.LAKEFS:
+            raise serializers.SkipField
+        return super().get_attribute(instance)
+
+
 class CloudStorageReadSerializer(serializers.ModelSerializer):
+    resolved_commit = LakeFSCommitField(read_only=True, allow_null=True, max_length=64)
     owner = BasicUserSerializer(required=False, allow_null=True)
     manifests = ManifestSerializer(many=True, default=[])
 
@@ -4391,6 +4413,7 @@ class CloudStorageReadSerializer(serializers.ModelSerializer):
     ]
 )
 class CloudStorageWriteSerializer(serializers.ModelSerializer):
+    resolved_commit = LakeFSCommitField(read_only=True, allow_null=True, max_length=64)
     owner = BasicUserSerializer(required=False)
     session_token = serializers.CharField(max_length=440, allow_blank=True, required=False)
     key = serializers.CharField(max_length=40, allow_blank=True, required=False)
@@ -4417,6 +4440,7 @@ class CloudStorageWriteSerializer(serializers.ModelSerializer):
             "connection_string",
             "key_file",
             "specific_attributes",
+            "resolved_commit",
             "description",
             "id",
             "manifests",
@@ -4435,8 +4459,47 @@ class CloudStorageWriteSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        provider_type = attrs.get("provider_type")
-        if provider_type == models.CloudProviderChoice.AZURE_BLOB_STORAGE:
+        provider_type = attrs.get("provider_type", getattr(self.instance, "provider_type", None))
+        if (
+            self.instance
+            and models.CloudProviderChoice.LAKEFS in {provider_type, self.instance.provider_type}
+            and provider_type != self.instance.provider_type
+        ):
+            raise serializers.ValidationError(
+                {"provider_type": "Storage provider cannot be changed."}
+            )
+        if provider_type == models.CloudProviderChoice.LAKEFS:
+            attributes = parse_specific_attributes(
+                attrs.get("specific_attributes", getattr(self.instance, "specific_attributes", ""))
+            )
+            validate_lakefs_attributes(attributes)
+            if self.instance:
+                original = self.instance.get_specific_attributes()
+                if original["role"] != attributes["role"] or (
+                    original["role"] == "source"
+                    and (
+                        original != attributes
+                        or attrs.get("resource", self.instance.resource) != self.instance.resource
+                    )
+                ):
+                    raise serializers.ValidationError(
+                        {
+                            "specific_attributes": "Register a new attachment to select a different lakeFS snapshot or role."
+                        }
+                    )
+            if (
+                attrs.get("credentials_type", getattr(self.instance, "credentials_type", None))
+                != models.CredentialsTypeChoice.KEY_SECRET_KEY_PAIR
+            ):
+                raise serializers.ValidationError(
+                    {"credentials_type": "lakeFS requires a key and secret key."}
+                )
+            for field in ("key", "secret_key"):
+                if (not self.instance or field in attrs) and (
+                    not attrs.get(field) or any(c.isspace() for c in attrs[field])
+                ):
+                    raise serializers.ValidationError({field: "Enter a valid lakeFS credential."})
+        if attrs.get("provider_type") == models.CloudProviderChoice.AZURE_BLOB_STORAGE:
             if not attrs.get("account_name", "") and not attrs.get("connection_string", ""):
                 raise serializers.ValidationError(
                     "Account name or connection string for Azure container was not specified"
@@ -4529,6 +4592,8 @@ class CloudStorageWriteSerializer(serializers.ModelSerializer):
 
         storage_status = storage.get_status()
         if storage_status == Status.AVAILABLE:
+            if provider_type == models.CloudProviderChoice.LAKEFS and storage.role == "source":
+                validated_data["resolved_commit"] = storage.ref
             manifests = [m.get("filename") for m in validated_data.pop("manifests")]
             self._manifests_validation(storage, manifests)
 
@@ -4624,12 +4689,18 @@ class CloudStorageWriteSerializer(serializers.ModelSerializer):
             "resource": instance.resource,
             "credentials": credentials,
             "specific_attributes": parse_specific_attributes(instance.specific_attributes),
+            "resolved_commit": instance.resolved_commit,
         }
         storage = get_cloud_storage_client(cloud_provider=instance.provider_type, **details)
         storage_status = storage.get_status()
         if storage_status == Status.AVAILABLE:
             new_manifest_names = set(i.get("filename") for i in validated_data.get("manifests", []))
             previous_manifest_names = set(i.filename for i in instance.manifests.all())
+            if (
+                "manifests" not in validated_data
+                and instance.provider_type == models.CloudProviderChoice.LAKEFS
+            ):
+                new_manifest_names = previous_manifest_names
             delta_to_delete = tuple(previous_manifest_names - new_manifest_names)
             delta_to_create = tuple(new_manifest_names - previous_manifest_names)
             if delta_to_delete:
@@ -4728,6 +4799,7 @@ def _update_related_storages(
                 for cs in qs_with_similar_ones:
                     if (
                         cs.get_specific_attributes() != original_cs.get_specific_attributes()
+                        or cs.resolved_commit != original_cs.resolved_commit
                         # we do not need to compare manifest contents since the content
                         # will be synchronized with the original CS file on the next content request
                         or list(

@@ -1444,8 +1444,13 @@ class TaskViewSet(
                     self._object.data.storage = StorageChoice.SHARE
                     self._object.data.save(update_fields=["storage"])
                 if db_data.cloud_storage:
-                    self._object.data.storage = StorageChoice.CLOUD_STORAGE
-                    self._object.data.save(update_fields=["storage"])
+                    try:
+                        db_data.check_cloud_storage_identity(db_data.cloud_storage)
+                    except CloudStorageMissingError as exc:
+                        raise ValidationError({"cloud_storage_id": str(exc)}) from exc
+                    db_data.lakefs_source = db_data.cloud_storage.lakefs_source_identity
+                    db_data.storage = StorageChoice.CLOUD_STORAGE
+                    db_data.save(update_fields=["storage", "lakefs_source"])
                 if "stop_frame" not in serializer.validated_data:
                     # if the value of stop_frame is 0, then inside the function we cannot know
                     # the value specified by the user or it's default value from the database
@@ -3560,7 +3565,7 @@ class CloudStorageViewSet(
 
             # The idea is try to define real manifest preview only for the storages that have related manifests
             # because otherwise it can lead to extra calls to a bucket, that are usually not free.
-            if not db_storage.has_at_least_one_manifest:
+            if not db_storage.resolved_commit and not db_storage.has_at_least_one_manifest:
                 result = cache.get_cloud_preview(db_storage)
                 if not result:
                     return HttpResponseNotFound("Cloud storage preview not found")

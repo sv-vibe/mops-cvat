@@ -380,7 +380,8 @@ class MediaCache:
         elif isinstance(obj, models.Job):
             return f"job_{obj.id}"
         elif isinstance(obj, models.CloudStorage):
-            return f"cloudstorage_{obj.id}"
+            suffix = f"_{obj.resolved_commit}" if obj.resolved_commit else ""
+            return f"cloudstorage_{obj.id}{suffix}"
         else:
             assert False, f"Unexpected object type {type(obj)}"
 
@@ -1080,10 +1081,15 @@ class MediaCache:
             db_storage = models.CloudStorage.objects.get(pk=db_storage)
 
         storage_client = db_storage.get_client()
-        if not db_storage.manifests.count():
-            raise ValidationError("Cannot get the cloud storage preview. There is no manifest file")
-
         preview_path = None
+        if not db_storage.manifests.exists():
+            if db_storage.resolved_commit:
+                preview_path = storage_client.first_image()
+            else:
+                raise ValidationError(
+                    "Cannot get the cloud storage preview. There is no manifest file"
+                )
+
         for db_manifest in db_storage.manifests.all():
             manifest_prefix = os.path.dirname(db_manifest.filename)
 
