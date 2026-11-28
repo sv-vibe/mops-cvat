@@ -22,4 +22,6 @@
 
 **Contributing job** — A job whose annotations the task exporter uses, including a job whose images currently have zero boxes.
 
+**Publication snapshot** — The task eligibility, frame membership and annotations captured together by the export worker for one publication and its retries.
+
 **Publication eligibility** — A task has at least one contributing job and every contributing job currently has stage `acceptance` and state `completed`.
