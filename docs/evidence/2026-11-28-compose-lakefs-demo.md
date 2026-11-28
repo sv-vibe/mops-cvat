@@ -144,3 +144,24 @@ labels/train/yard/truck.txt
 - 0 0.508333 0.593333 0.516667 0.386667
 + 0 0.474417 0.582667 0.584500 0.408000
 ```
+
+## Uninterrupted cold build and browser rehearsal
+
+A second Linux/amd64 Docker-in-Docker daemon started with its cgroups configured and zero images, containers, local volumes and build cache. At revision `d0dc193079156111370df18c0384d2a472ed7fa9`, one `demo/stand.sh build` built and checked both fork images from 20:52:58 to 21:04:56 UTC (718 seconds). The private registry references and image IDs reported by the daemon were:
+
+| Image | Image ID |
+| --- | --- |
+| `172.29.239.11:5000/cvat/server:demo` | `sha256:6e2aad707b07d205ce3ec53ac5e366d2c5efb6a1fc7239403fbaeb56d83e79de` |
+| `172.29.239.11:5000/cvat/ui:demo` | `sha256:9421f609365e10f238a63687a3e20d5155a88f96301dd76f604d49a4ecc1c478` |
+
+Public egress was denied in the isolated rehearsal perimeter. A direct connection to 1.1.1.1:80 failed. The outer-interface observer recorded IPv4 packets only to the package mirror at `172.29.239.10:8443` (TCP), the registry at `172.29.239.11:5000` (TCP) and DNS at `172.29.239.53:53` (UDP).
+
+The stand was up at 21:06:24 UTC and fill completed at 21:06:45. Chromium submitted the edited task through the export dialog in this revision. By 21:06:58, `demo/verify.sh` had matched both commits and found one changed path. Both JPEGs retained their original bytes and physical S3 addresses.
+
+```text
+0988f4bdc698fdbcb9ceaaefc37b882418cfcebfa7f9421a09d743969a2d2ebd
+712b924005defab73265692e997e36271908daab02d977057c9037c3a2c636b0
+labels/train/yard/truck.txt
+- 0 0.508333 0.593333 0.516667 0.386667
++ 0 0.474417 0.582667 0.584500 0.408000
+```
