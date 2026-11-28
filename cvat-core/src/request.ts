@@ -15,6 +15,7 @@ export type RequestOperation = {
     projectID: number | null;
     functionID: string | null;
     lightweight: boolean | null;
+    publicationID?: string;
 };
 
 export class Request {
@@ -77,6 +78,7 @@ export class Request {
             projectID: this.#operation.project_id,
             functionID: this.#operation.function_id,
             lightweight: this.#operation.lightweight,
+            publicationID: this.#operation.publication_id,
         };
     }
 
@@ -121,6 +123,7 @@ export class Request {
                 project_id: this.#operation.project_id,
                 function_id: this.#operation.function_id,
                 lightweight: this.#operation.lightweight,
+                publication_id: this.#operation.publication_id,
             },
             progress: this.#progress,
             message: this.#message,

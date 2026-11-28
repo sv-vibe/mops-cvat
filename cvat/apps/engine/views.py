@@ -2127,6 +2127,12 @@ class TaskViewSet(
 
 @extend_schema(tags=["jobs"])
 @extend_schema_view(
+    initiate_dataset_export=extend_schema(
+        parameters=[
+            OpenApiParameter("layout", exclude=True),
+            OpenApiParameter("publication_id", exclude=True),
+        ]
+    ),
     create=extend_schema(
         summary="Create a job",
         request=JobWriteSerializer,

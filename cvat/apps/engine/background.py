@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from attrs.converters import to_bool
 from django.conf import settings
@@ -269,6 +269,8 @@ class DatasetExporter(BaseResourceExporter):
     class ExportArgs(BaseResourceExporter.ExportArgs):
         format: str
         save_images: bool
+        layout: str
+        publication_id: str | None
 
     def init_request_args(self) -> None:
         super().init_request_args()
@@ -279,6 +281,8 @@ class DatasetExporter(BaseResourceExporter):
             **self.export_args.to_dict(),
             format=format_name,
             save_images=save_images,
+            layout=self.request.query_params.get("layout", "archive"),
+            publication_id=self.request.query_params.get("publication_id"),
         )
 
     def validate_request(self):
@@ -292,6 +296,68 @@ class DatasetExporter(BaseResourceExporter):
         elif not format_desc.ENABLED:
             raise MethodNotAllowed(self.request.method, detail="Format is disabled")
 
+        args = self.export_args
+        if args.layout not in {"archive", "files"}:
+            raise serializers.ValidationError("Unsupported dataset layout")
+        if args.layout == "archive":
+            if args.publication_id is not None:
+                raise serializers.ValidationError("publication_id requires layout=files")
+            return
+        if (
+            self.target not in {"project", "task"}
+            or args.format != "Ultralytics YOLO Detection 1.0"
+            or not args.save_images
+            or args.filename is not None
+            or args.location_config.location != Location.CLOUD_STORAGE
+        ):
+            raise serializers.ValidationError(
+                "Plain files require a task or project, Ultralytics YOLO Detection 1.0, "
+                "save_images=true and a lakeFS publication storage. Omit filename."
+            )
+        try:
+            args.publication_id = str(UUID(args.publication_id or ""))
+        except ValueError as exc:
+            raise serializers.ValidationError("A valid publication_id UUID is required") from exc
+
+    def init_callback_with_params(self):
+        if self.export_args.layout != "files":
+            return super().init_callback_with_params()
+        from cvat.apps.dataset_manager.lakefs_publish import publish, register
+        from cvat.apps.dataset_manager.lakefs_yolo import PublicationError
+
+        config = self.export_args.location_config
+        storage = get_cloud_storage_for_import_or_export(
+            storage_id=config.cloud_storage_id, request=self.request, is_default=config.is_default
+        )
+        try:
+            register(
+                self.export_args.publication_id,
+                storage,
+                target=self.target,
+                target_id=self.db_instance.pk,
+                user_id=self.user_id,
+            )
+        except PublicationError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+        self.callback = publish
+        self.callback_args = (self.export_args.publication_id,)
+        self.callback_kwargs = {}
+
+    def handle_existing_job(self, job, queue):
+        if (
+            self.export_args.layout == "files"
+            and job
+            and job.get_status(refresh=False)
+            in {
+                RQJobStatus.FINISHED,
+                RQJobStatus.QUEUED,
+                RQJobStatus.DEFERRED,
+                RQJobStatus.STARTED,
+            }
+        ):
+            return self.get_response(job.id)
+        return super().handle_existing_job(job, queue)
+
     def build_request_id(self):
         return ExportRequestId(
             action=RequestAction.EXPORT,
@@ -304,6 +370,7 @@ class DatasetExporter(BaseResourceExporter):
                 else RequestSubresource.ANNOTATIONS
             ),
             format=self.export_args.format,
+            publication_id=self.export_args.publication_id,
         ).render()
 
     def validate_request_id(self, request_id, /) -> None:
@@ -315,6 +382,7 @@ class DatasetExporter(BaseResourceExporter):
         if (
             parsed_request_id.action != RequestAction.EXPORT
             or parsed_request_id.target != RequestTarget(self.target)
+            or parsed_request_id.publication_id is not None
             or parsed_request_id.target_id != self.db_instance.pk
             or parsed_request_id.subresource
             not in {RequestSubresource.DATASET, RequestSubresource.ANNOTATIONS}

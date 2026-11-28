@@ -433,6 +433,7 @@ export interface SerializedRequest {
         project_id: number | null;
         function_id: string | null;
         lightweight?: boolean | null;
+        publication_id?: string;
     };
     progress?: number;
     publication_result?: {

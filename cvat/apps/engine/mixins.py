@@ -337,6 +337,17 @@ class DatasetMixin:
                 required=False,
             ),
             OpenApiParameter(
+                "layout",
+                type=OpenApiTypes.STR,
+                enum=["archive", "files"],
+                description="Publish a plain YOLO dataset to a lakeFS publication storage.",
+            ),
+            OpenApiParameter(
+                "publication_id",
+                type=OpenApiTypes.UUID,
+                description="Client-generated retry token for a plain-file publication.",
+            ),
+            OpenApiParameter(
                 "save_images",
                 description="Include images or not",
                 location=OpenApiParameter.QUERY,
