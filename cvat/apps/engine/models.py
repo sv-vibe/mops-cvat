@@ -653,7 +653,9 @@ class Data(models.Model):
     def check_cloud_storage_identity(self, storage: CloudStorage, *, initial=False) -> None:
         identity = storage.lakefs_source_identity
         if not self.lakefs_source and identity and not initial:
-            raise CloudStorageMissingError("Task media was not ingested from a pinned lakeFS source")
+            raise CloudStorageMissingError(
+                "Task media was not ingested from a pinned lakeFS source"
+            )
         if self.lakefs_source and self.lakefs_source != identity:
             raise CloudStorageMissingError(
                 "The attachment does not match the task's pinned lakeFS source"
