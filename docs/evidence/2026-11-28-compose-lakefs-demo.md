@@ -34,7 +34,7 @@ labels/train/yard/truck.txt
 
 The boat label, train and validation lists and class map remained byte-identical. For both images the source commit and both published commits resolved to the original MinIO bytes and the same `s3://originals/immutable/<relative path>`. The verified truck address was `s3://originals/immutable/yard/truck.jpg`. Repeating fill after the edit took 13.73 seconds and returned the same job and baseline. Restart with retained volumes took 44.31 seconds and the verifier printed the same two commits.
 
-The shipped presentation embeds the corresponding screens from the closed source-image rehearsal documented below. The editable PPTX passed Office XML validation and includes five nonempty Russian notes pages. LibreOffice Impress opened the file in a container with networking disabled and exported its five slides directly to PDF. All five PDF pages were rendered and inspected. The extracted text bounds lie within each page.
+The original presentation embedded the corresponding screens from the closed source-image rehearsal documented below. The editable PPTX passed Office XML validation and includes five nonempty Russian notes pages. LibreOffice Impress opened the file in a container with networking disabled and exported its five slides directly to PDF. All five PDF pages were rendered and inspected. The extracted text bounds lie within each page.
 
 ## Reset, interrupted fill and the prebuilt path
 
@@ -137,7 +137,7 @@ A second project exercised the prebuilt path using `/rehearsal/ready-images.env`
 | Source images | 20:37:32–20:38:12 (40 s) | 23 s | 16 s | `c0f700c1eb13daa44fa9bce894469f15ffd8c819d1b26b69d46f291cc7af1a48` → `a6a8cc167208f046dc0551e1c721fa07127b1399e45b89df87cb7145cd028f84` |
 | Prebuilt images | 20:30:41–20:33:53 (192 s) | 59 s | 18 s | `7588cbd298ed6225dc9ab34318347105edf7cfe156d50652a9762125cd5523c0` → `debfe2e53b4386499f6dd4ecc93889dfd5de845db39d8d86646f876faa16c1ac` |
 
-Both verifiers found exactly one changed object. The boat label, list membership, image bytes and physical addresses passed the same checks as in the local rehearsals. Chromium opened both source-run commits. The deck embeds the source-run job, export dialog and expanded commit diff. Its final slide uses the actual commit IDs and the normalized width from these two lines.
+Both verifiers found exactly one changed object. The boat label, list membership, image bytes and physical addresses passed the same checks as in the local rehearsals. Chromium opened both source-run commits. The original deck embedded the source-run job, export dialog and expanded commit diff. Its final slide used the actual commit IDs and the normalized width from these two lines.
 
 ```text
 labels/train/yard/truck.txt

@@ -4,6 +4,8 @@
 
 **Product baseline.** Use merged CVAT revision `da6c73037bd6` on `origin/develop` as the initial product baseline. Record the full source commit used for the rehearsal. The server and UI archives named `5315a2c5` predate the publication feature. Build both images from the selected source. The [publication design](../specs/2026-11-28-lakefs-yolo-prototype-design.md) describes the product behavior.
 
+The later presenter revision stages a saved correction and triggers the second publication when the prepared job reaches completed acceptance. The current steps are in the [demo README](../../../demo/README.md).
+
 ## 1. Configure every dependency location in one file
 
 - [x] Ship `demo/demo.env.example` with documented public defaults. The operator copies it to `demo/demo.env` (gitignored) and edits the entries that differ at their site. Use a shared loader for the stand, build, fill and verification commands. Pass the same resolved values to Compose and the existing build scripts, including when invoked from another directory. Keep site hostnames and credentials out of the example.
