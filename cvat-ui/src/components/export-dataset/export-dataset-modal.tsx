@@ -16,24 +16,28 @@ import Text from 'antd/lib/typography/Text';
 import Select from 'antd/lib/select';
 import Input from 'antd/lib/input';
 import Form from 'antd/lib/form';
+import Checkbox from 'antd/lib/checkbox';
 import Switch from 'antd/lib/switch';
 import Space from 'antd/lib/space';
 import Tooltip from 'antd/lib/tooltip';
 import TargetStorageField from 'components/storage/target-storage-field';
 import CVATMarkdown from 'components/common/cvat-markdown';
 import NameTemplateTooltip from 'components/common/cvat-name-template-tooltip';
+import { ProviderType } from 'utils/enums';
+import { getCloudStorageById } from 'components/task-page/cloud-storage-editor';
 import { shallowEqual } from 'utils/redux';
 import { CombinedState } from 'reducers';
 import { exportActions, exportDatasetAsync } from 'actions/export-actions';
 import { makeBulkOperationAsync } from 'actions/bulk-actions';
 import {
-    Dumper, ProjectOrTaskOrJob, Job, Project,
+    CloudStorage, Dumper, ProjectOrTaskOrJob, Job, Project,
     Storage, StorageData, StorageLocation, Task,
 } from 'cvat-core-wrapper';
 
 type FormValues = {
     selectedFormat: string | undefined;
     saveImages: boolean;
+    plainFiles?: boolean;
     customName: string | undefined;
     targetStorage: StorageData;
     useProjectTargetStorage: boolean;
@@ -75,6 +79,9 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
     const [useDefaultTargetStorage, setUseDefaultTargetStorage] = useState(true);
     const [selectedFormat, setSelectedFormat] = useState<string>();
     const [form] = Form.useForm();
+    const saveImages = Form.useWatch('saveImages', form);
+    const plainFiles = Form.useWatch('plainFiles', form);
+    const [publicationTarget, setPublicationTarget] = useState<CloudStorage | null>(null);
     const [targetStorage, setTargetStorage] = useState<StorageData>({
         location: StorageLocation.LOCAL,
     });
@@ -172,6 +179,34 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
         setHelpMessage(`Export to ${loc} storage ${cloudId}`);
     }, [defaultStorageLocation, defaultStorageCloudId]);
 
+    const effectiveStorage = useDefaultTargetStorage && !isBulkMode ? instance?.targetStorage : targetStorage;
+    const compatibleSelection = selectedInstances.length > 0 && selectedInstances.every((item) => (
+        item instanceof Project || (item instanceof Task && item.dimension === '2d' && item.mode === 'annotation')
+    ));
+    const candidateId = instance && compatibleSelection && saveImages &&
+        selectedFormat === 'Ultralytics YOLO Detection 1.0' && effectiveStorage?.location === StorageLocation.CLOUD_STORAGE ?
+        effectiveStorage.cloudStorageId : undefined;
+
+    useEffect(() => {
+        let active = true;
+        setPublicationTarget(null);
+        if (candidateId) {
+            getCloudStorageById(candidateId).then((storage) => {
+                if (active && storage?.providerType === ProviderType.LAKEFS &&
+                    new URLSearchParams(storage.specificAttributes).get('role') === 'publication') {
+                    setPublicationTarget(storage);
+                }
+            });
+        }
+        return () => { active = false; };
+    }, [candidateId]);
+
+    const canPublishFiles = !!candidateId && candidateId === publicationTarget?.id;
+    const publishFiles = canPublishFiles && plainFiles;
+    const publicationRoot = canPublishFiles ? [
+        publicationTarget.resource, new URLSearchParams(publicationTarget.specificAttributes).get('ref'),
+        publicationTarget.prefix || '',
+    ].join('/') : '';
     const closeModal = (): void => {
         setUseDefaultTargetStorage(true);
         setTargetStorage({ location: StorageLocation.LOCAL });
@@ -185,6 +220,8 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
     const handleExport = useCallback(
         (values: FormValues): void => {
             const exportExtension = getExportExtension(dumpers, values.selectedFormat);
+            const progressLink = publishFiles ? 'View publication results [here](/requests).' :
+                'You can check progress and download the file [here](/requests).';
             if (isBulkMode) {
                 dispatch(makeBulkOperationAsync<ProjectOrTaskOrJob>(
                     selectedInstances,
@@ -200,11 +237,9 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                                 values.selectedFormat as string,
                                 values.saveImages,
                                 false, // always custom storage in bulk
-                                new Storage({
-                                    location: values.targetStorage?.location,
-                                    cloudStorageId: values.targetStorage?.cloudStorageId,
-                                }),
-                                exportName,
+                                new Storage(targetStorage),
+                                publishFiles ? undefined : exportName,
+                                publishFiles,
                             ),
                         );
                     },
@@ -214,9 +249,7 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                 ));
                 closeModal();
                 const resource = values.saveImages ? 'Dataset' : 'Annotations';
-                const description =
-                    `Bulk ${resource.toLowerCase()} export was started. ` +
-                    'You can check progress and download the file [here](/requests).';
+                const description = `Bulk ${resource.toLowerCase()} export was started. ${progressLink}`;
                 Notification.info({
                     message: `Bulk ${resource.toLowerCase()} export started`,
                     description: (
@@ -237,13 +270,14 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                         location: defaultStorageLocation,
                         cloudStorageId: defaultStorageCloudId,
                     }) : new Storage(targetStorage),
-                    values.customName ? appendExportExtension(values.customName, exportExtension) : undefined,
+                    values.customName && !publishFiles ?
+                        appendExportExtension(values.customName, exportExtension) : undefined,
+                    publishFiles,
                 ),
             );
             closeModal();
             const resource = values.saveImages ? 'Dataset' : 'Annotations';
-            const description = `${resource} export was started for ${instanceType}. ` +
-            'You can check progress and download the file [here](/requests).';
+            const description = `${resource} export was started for ${instanceType}. ${progressLink}`;
             Notification.info({
                 message: `${resource} export started`,
                 description: (
@@ -262,6 +296,7 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
             isBulkMode,
             selectedInstances,
             nameTemplate,
+            publishFiles,
             dumpers,
         ],
     );
@@ -345,7 +380,7 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                     </Form.Item>
                     <Text strong>Save images</Text>
                 </Space>
-                {isBulkMode ? (
+                {!publishFiles && (isBulkMode ? (
                     <Form.Item label={<Text strong>Name template</Text>} required>
                         <Input
                             value={nameTemplate}
@@ -376,7 +411,7 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                             className='cvat-modal-export-filename-input'
                         />
                     </Form.Item>
-                )}
+                ))}
                 <TargetStorageField
                     instanceId={instance ? instance.id : null}
                     switchDescription='Use default settings'
@@ -391,6 +426,16 @@ function ExportDatasetModal(props: Readonly<StateToProps>): JSX.Element {
                     onChangeLocationValue={(value: StorageLocation) => { setTargetStorage({ location: value }); }}
                     disableSwitch={isBulkMode}
                 />
+                {canPublishFiles && (
+                    <Form.Item
+                        name='plainFiles'
+                        valuePropName='checked'
+                        preserve={false}
+                        extra={`Dataset root: ${publicationRoot}`}
+                    >
+                        <Checkbox>Publish as individual YOLO files</Checkbox>
+                    </Form.Item>
+                )}
             </Form>
         </Modal>
     );

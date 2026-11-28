@@ -5,7 +5,7 @@
 
 import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
 import {
-    Storage, ProjectOrTaskOrJob, Job, getCore, StorageLocation, RQStatus,
+    Storage, ProjectOrTaskOrJob, Job, getCore, StorageLocation, RQStatus, Request,
 } from 'cvat-core-wrapper';
 import {
     RequestInstanceType, listen,
@@ -41,12 +41,14 @@ export const exportActions = {
         format: string,
         resource: 'dataset' | 'annotations',
         target?: StorageLocation,
+        publicationResult?: Request['publicationResult'],
     ) => (
         createAction(ExportActionTypes.EXPORT_DATASET_SUCCESS, {
             instance,
             instanceType,
             format,
             target,
+            publicationResult,
             resource,
         })
     ),
@@ -89,13 +91,15 @@ export const exportDatasetAsync = (
     useDefaultSettings: boolean,
     targetStorage: Storage,
     name?: string,
+    plainFiles = false,
 ): ThunkAction => async (dispatch) => {
     const resource = saveImages ? 'dataset' : 'annotations';
     const instanceType = getInstanceType(instance);
 
     try {
-        const rqID = await instance.annotations
-            .exportDataset(format, saveImages, useDefaultSettings, targetStorage, name);
+        const rqID = await instance.annotations.exportDataset(
+            format, saveImages, useDefaultSettings, targetStorage, name, plainFiles ? { layout: 'files' } : undefined,
+        );
 
         if (rqID) {
             const result = await core.requests.listen(rqID, {
@@ -105,7 +109,7 @@ export const exportDatasetAsync = (
 
             const target = targetStorage.location;
             dispatch(exportActions.exportDatasetSuccess(
-                instance, instanceType, format, resource, target,
+                instance, instanceType, format, resource, target, result.publicationResult,
             ));
         } else {
             dispatch(exportActions.exportDatasetSuccess(
@@ -168,7 +172,7 @@ export async function listenExportDatasetAsync(
 
         const target = !result?.url ? StorageLocation.CLOUD_STORAGE : StorageLocation.LOCAL;
         dispatch(exportActions.exportDatasetSuccess(
-            instance, instanceType, format, resource, target,
+            instance, instanceType, format, resource, target, result.publicationResult,
         ));
     } catch (error) {
         dispatch(exportActions.exportDatasetFailed(instance, instanceType, format, resource, error));

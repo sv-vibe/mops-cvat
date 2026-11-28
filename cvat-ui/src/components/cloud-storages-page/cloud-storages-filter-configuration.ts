@@ -22,6 +22,7 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
+                    { value: 'LAKEFS', title: 'lakeFS' },
                     { value: 'AWS_S3_BUCKET', title: 'Amazon S3' },
                     { value: 'AZURE_CONTAINER', title: 'Azure Blob Storage' },
                     { value: 'GOOGLE_CLOUD_STORAGE', title: 'Google Cloud Storage' },
@@ -84,6 +85,7 @@ export const localStorageRecentKeyword = 'recentlyAppliedCloudStoragesFilters';
 
 export const predefinedFilterValues = {
     'Owned by me': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',
+    'lakeFS storages': '{"and":[{"==":[{"var":"provider_type"},"LAKEFS"]}]}',
     'Amazon S3 storages': '{"and":[{"==":[{"var":"provider_type"},"AWS_S3_BUCKET"]}]}',
     'Azure Blob storages': '{"and":[{"==":[{"var":"provider_type"},"AZURE_CONTAINER"]}]}',
     'Google Cloud storages': '{"and":[{"==":[{"var":"provider_type"},"GOOGLE_CLOUD_STORAGE"]}]}',

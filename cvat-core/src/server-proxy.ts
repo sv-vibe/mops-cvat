@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import FormData from 'form-data';
+import { v4 as uuidv4 } from 'uuid';
 import Axios, { AxiosError, AxiosHeaders, AxiosResponse } from 'axios';
 import * as tus from 'tus-js-client';
 import { ChunkQuality } from 'cvat-data';
@@ -30,7 +31,9 @@ import {
     APIQualitySettingsFilter, APIQualityConflictsFilter, APIQualityReportsFilter,
     APIAnalyticsEventsFilter, APIConsensusSettingsFilter, APIApiTokensFilter, APIQualityRequirementsFilter,
 } from './server-request-types';
-import { PaginatedResource, SerializedModel, UpdateStatusData } from './core-types';
+import {
+    DatasetExportOptions, PaginatedResource, SerializedModel, UpdateStatusData,
+} from './core-types';
 import { Storage } from './storage';
 import { SerializedEvent } from './event';
 import type { WebhookEvent } from './webhook';
@@ -47,6 +50,8 @@ type Params = {
     filename?: string,
     action?: string,
     save_images?: boolean,
+    layout?: 'files',
+    publication_id?: string,
     import_mode?: 'replace' | 'append',
 };
 
@@ -1026,6 +1031,7 @@ function exportDataset(instanceType: 'projects' | 'jobs' | 'tasks') {
         useDefaultSettings: boolean,
         targetStorage: Storage,
         name?: string,
+        options?: DatasetExportOptions,
     ) {
         const { backendAPI } = config;
         const baseURL = `${backendAPI}/${instanceType}/${id}/dataset/export`;
@@ -1035,11 +1041,22 @@ function exportDataset(instanceType: 'projects' | 'jobs' | 'tasks') {
             ...(name ? { filename: name } : {}),
             format,
             save_images: saveImages,
+            ...(options?.layout === 'files' ? {
+                layout: options.layout,
+                publication_id: options.publicationId ?? uuidv4(),
+            } : {}),
         };
         return new Promise<string | void>((resolve, reject) => {
             async function request() {
                 Axios.post(baseURL, {}, {
                     params,
+                    ...(params.publication_id ? {
+                        'axios-retry': {
+                            retryCondition: (error: AxiosError) => !Axios.isCancel(error) && (
+                                !error.response || [429, 502, 503, 504].includes(error.response.status)
+                            ),
+                        },
+                    } : {}),
                 })
                     .then((response) => {
                         if (response.status === 202) {

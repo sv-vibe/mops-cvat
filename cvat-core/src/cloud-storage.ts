@@ -39,6 +39,7 @@ export default class CloudStorage {
     public readonly owner: User;
     public readonly createdDate: string;
     public readonly updatedDate: string;
+    public readonly resolvedCommit: string | null;
     public readonly prefix: string | null;
 
     constructor(initialData: SerializedCloudStorage) {
@@ -60,6 +61,7 @@ export default class CloudStorage {
             created_date: undefined,
             updated_date: undefined,
             manifest_path: undefined,
+            resolved_commit: null,
             manifests: undefined,
         };
 
@@ -210,6 +212,9 @@ export default class CloudStorage {
                             throw new ArgumentError('Value must be an array');
                         }
                     },
+                },
+                resolvedCommit: {
+                    get: () => data.resolved_commit,
                 },
                 prefix: {
                     get: () => new URLSearchParams(this.specificAttributes).get('prefix'),

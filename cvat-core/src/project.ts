@@ -5,6 +5,7 @@
 
 import { DimensionType, ProjectStatus, StorageLocation } from './enums';
 import { Storage } from './storage';
+import type { DatasetExportOptions } from './core-types';
 import { SerializedLabel, SerializedProject } from './server-response-types';
 import PluginRegistry from './plugins';
 import { ArgumentError } from './exceptions';
@@ -37,6 +38,7 @@ export default class Project {
             useDefaultSettings: boolean,
             targetStorage: Storage,
             name?: string,
+            options?: DatasetExportOptions,
         ) => Promise<string | void>;
         importDataset: (
             format: string,
@@ -253,6 +255,7 @@ Object.defineProperties(
                     useDefaultSettings: Parameters<typeof Project.prototype.annotations.exportDataset>[2],
                     targetStorage: Parameters<typeof Project.prototype.annotations.exportDataset>[3],
                     customName: Parameters<typeof Project.prototype.annotations.exportDataset>[4],
+                    options?: DatasetExportOptions,
                 ) {
                     const result = await PluginRegistry.apiWrapper.call(
                         this,
@@ -262,6 +265,7 @@ Object.defineProperties(
                         useDefaultSettings,
                         targetStorage,
                         customName,
+                        options,
                     );
                     return result;
                 },

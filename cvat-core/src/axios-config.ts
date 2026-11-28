@@ -12,7 +12,7 @@ Axios.defaults.xsrfCookieName = 'csrftoken';
 axiosRetry(Axios, {
     retryCondition: (error) => error.response && error.response.status === Axios.HttpStatusCode.TooManyRequests,
     retryDelay: (retryCount, error) => {
-        const retryAfterValue = error.response.headers['retry-after'];
+        const retryAfterValue = error.response?.headers['retry-after'];
 
         // Retry-After is allowed to be a decimal integer as well as a date.
         // We're probably not going to use the latter option, though, so don't bother parsing it.

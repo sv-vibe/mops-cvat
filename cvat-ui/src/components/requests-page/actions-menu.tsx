@@ -42,11 +42,11 @@ function RequestActionsComponent(props: Readonly<Props>): JSX.Element | null {
     const cancelable = (_request: Request): boolean => {
         const {
             status,
-            operation: { type },
+            operation: { type, publicationID },
         } = _request;
 
         return (
-            !cancelled[_request.id] &&
+            !publicationID && !cancelled[_request.id] &&
             (status === RQStatus.QUEUED || (status === RQStatus.STARTED && type.startsWith('export:')))
         );
     };

@@ -11,7 +11,7 @@ services:
   cvat_worker_chunks: *allow-minio
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2022-09-17T00-09-45Z
+    image: ${CVAT_TEST_MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2022-09-17T00-09-45Z}
     hostname: minio
     restart: always
     command: server /data --console-address ":9001"

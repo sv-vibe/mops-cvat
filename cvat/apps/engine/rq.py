@@ -396,6 +396,8 @@ class ExportRequestId(
     RequestIdWithOptionalFormat,
     RequestIdWithOptionalLightweight,
 ):
+    publication_id: str | None = attrs.field(default=None)
+
     ACTION_DEFAULT_VALUE: ClassVar[str] = "export"
     ACTION_ALLOWED_VALUES: ClassVar[tuple[str]] = (ACTION_DEFAULT_VALUE,)
 

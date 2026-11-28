@@ -211,6 +211,7 @@ export const colors = [
 ];
 
 export enum CloudStorageProviderType {
+    LAKEFS = 'LAKEFS',
     AWS_S3_BUCKET = 'AWS_S3_BUCKET',
     AZURE_CONTAINER = 'AZURE_CONTAINER',
     GOOGLE_CLOUD_STORAGE = 'GOOGLE_CLOUD_STORAGE',

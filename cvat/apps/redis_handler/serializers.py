@@ -65,6 +65,7 @@ class RequestDataOperationSerializer(serializers.Serializer):
     format = serializers.CharField(required=False, allow_null=True)
     function_id = serializers.CharField(required=False, allow_null=True)
     lightweight = serializers.BooleanField(required=False, allow_null=True)
+    publication_id = serializers.UUIDField(required=False)
 
     def to_representation(self, rq_job: CustomRQJob) -> dict[str, Any]:
         parsed_request_id: RequestId = rq_job.parsed_id
@@ -82,12 +83,21 @@ class RequestDataOperationSerializer(serializers.Serializer):
             representation["function_id"] = LambdaRQMeta.for_job(rq_job).function_id
         elif isinstance(parsed_request_id, RequestIdWithOptionalFormat):
             representation["format"] = parsed_request_id.format
+        if publication_id := getattr(parsed_request_id, "publication_id", None):
+            representation["publication_id"] = publication_id
         representation["lightweight"] = getattr(parsed_request_id, "lightweight", None)
 
         return representation
 
 
+class PublicationResultSerializer(serializers.Serializer):
+    outcome = serializers.ChoiceField(choices=["published", "unchanged", "nothing_eligible"])
+    commit_id = serializers.CharField(allow_null=True)
+    skipped_task_ids = serializers.ListField(child=serializers.IntegerField())
+
+
 class RequestSerializer(serializers.Serializer):
+    publication_result = PublicationResultSerializer(required=False)
     # SerializerMethodField is not used here to mark "status" field as required and fix schema generation.
     # Marking them as read_only leads to generating type as allOf with one reference to RequestStatus component.
     # The client generated using openapi-generator from such a schema contains wrong type like:
@@ -172,6 +182,8 @@ class RequestSerializer(serializers.Serializer):
         if representation["status"] == RQJobStatus.FINISHED:
             if rq_job.parsed_id.action == models.RequestAction.EXPORT:
                 representation["result_url"] = ExportRQMeta.for_job(rq_job).result_url
+                if getattr(rq_job.parsed_id, "publication_id", None):
+                    representation["publication_result"] = rq_job.return_value()
             else:
                 return_value = rq_job.return_value()
                 # bool class is a subclass of int

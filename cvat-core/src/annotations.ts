@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Storage } from './storage';
+import type { DatasetExportOptions } from './core-types';
 import serverProxy from './server-proxy';
 import AnnotationsCollection from './annotations-collection';
 import AnnotationsSaver from './annotations-saver';
@@ -197,6 +198,7 @@ export async function exportDataset(
     useDefaultSettings: boolean,
     targetStorage: Storage,
     name?: string,
+    options?: DatasetExportOptions,
 ): Promise<string | void> {
     if (!(instance instanceof Task || instance instanceof Project || instance instanceof Job)) {
         throw new ArgumentError('A dataset can only be created from a job, task or project');
@@ -205,13 +207,13 @@ export async function exportDataset(
     let result = null;
     if (instance instanceof Task) {
         result = await serverProxy.tasks
-            .exportDataset(instance.id, format, saveImages, useDefaultSettings, targetStorage, name);
+            .exportDataset(instance.id, format, saveImages, useDefaultSettings, targetStorage, name, options);
     } else if (instance instanceof Job) {
         result = await serverProxy.jobs
-            .exportDataset(instance.id, format, saveImages, useDefaultSettings, targetStorage, name);
+            .exportDataset(instance.id, format, saveImages, useDefaultSettings, targetStorage, name, options);
     } else {
         result = await serverProxy.projects
-            .exportDataset(instance.id, format, saveImages, useDefaultSettings, targetStorage, name);
+            .exportDataset(instance.id, format, saveImages, useDefaultSettings, targetStorage, name, options);
     }
 
     return result;

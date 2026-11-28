@@ -316,6 +316,10 @@ class RequestViewSet(viewsets.GenericViewSet):
         if rq_job_status in {RQJobStatus.CANCELED, RQJobStatus.STOPPED}:
             return HttpResponseNotFound("There is no request with specified id")
 
+        if getattr(rq_job.parsed_id, "publication_id", None):
+            # Even a queued retry can own an unconfirmed external merge.
+            return HttpResponseBadRequest("A lakeFS publication cannot be cancelled")
+
         # Jobs that have not started yet are safe to cancel directly. RQ will also enqueue
         # dependents when ONE_RUNNING_JOB_IN_QUEUE_PER_USER is enabled.
         if rq_job_status in {RQJobStatus.QUEUED, RQJobStatus.DEFERRED}:

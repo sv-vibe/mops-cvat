@@ -52,6 +52,8 @@ interface CloudStorageForm {
     project_id?: string;
     manifests: string[];
     endpoint_url?: string;
+    ref?: string;
+    role?: string;
 }
 
 const { Dragger } = Upload;
@@ -79,6 +81,8 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
         updatedCloudStorageId: state.cloudStorages.activities.updates.cloudStorageID,
     }), shallowEqual);
 
+    const isLakeFS = providerType === ProviderType.LAKEFS;
+    const pinnedSource = !!cloudStorage?.resolvedCommit;
     const loading = cloudStorage ? updating : attaching;
     const fakeCredentialsData = {
         accountName: 'X'.repeat(24),
@@ -132,6 +136,10 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
             const prefix = parsedOptions.get('prefix');
             const projectId = parsedOptions.get('project_id');
             const endpointUrl = parsedOptions.get('endpoint_url');
+            if (cloudStorage.providerType === ProviderType.LAKEFS) {
+                fieldsValue.ref = parsedOptions.get('ref');
+                fieldsValue.role = parsedOptions.get('role');
+            }
 
             if (location) {
                 setSelectedRegion(location);
@@ -230,6 +238,12 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
                 specificAttributes.append('location', selectedRegion as string);
             }
         }
+        if (isLakeFS) {
+            specificAttributes.set('ref', formValues.ref);
+            specificAttributes.set('role', formValues.role);
+            delete cloudStorageData.ref;
+            delete cloudStorageData.role;
+        }
         if (formValues.prefix) {
             delete cloudStorageData.prefix;
             specificAttributes.append('prefix', formValues.prefix);
@@ -261,6 +275,7 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
 
         if (cloudStorage) {
             cloudStorageData.id = cloudStorage.id;
+            cloudStorageData.resolved_commit = cloudStorage.resolvedCommit;
 
             if (cloudStorageData.account_name === fakeCredentialsData.accountName) {
                 delete cloudStorageData.account_name;
@@ -335,7 +350,8 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
             className: `${commonProps.className} cvat-cloud-storage-form-item-offset-2`,
         };
 
-        if (providerType === ProviderType.AWS_S3_BUCKET && credentialsType === CredentialsType.KEY_SECRET_KEY_PAIR) {
+        if ((providerType === ProviderType.AWS_S3_BUCKET || isLakeFS) &&
+            credentialsType === CredentialsType.KEY_SECRET_KEY_PAIR) {
             return (
                 <>
                     <Form.Item
@@ -495,7 +511,7 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
         return null;
     };
 
-    const awsS3Configuration = (): JSX.Element => {
+    const s3CompatibleConfiguration = (): JSX.Element => {
         const internalCommonProps = {
             className: `${commonProps.className} cvat-cloud-storage-form-item-offset-1`,
         };
@@ -503,9 +519,9 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
         return (
             <>
                 <Form.Item
-                    label='Bucket name'
+                    label={isLakeFS ? 'Repository' : 'Bucket name'}
                     name='resource'
-                    rules={[{ required: true, message: 'Please, specify a bucket name' }]}
+                    rules={[{ required: true, message: isLakeFS ? 'Specify a repository' : 'Please, specify a bucket name' }]}
                     {...internalCommonProps}
                 >
                     <Input disabled={!!cloudStorage} maxLength={63} />
@@ -516,7 +532,7 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
                     rules={[{ required: true, message: 'Please, specify credentials type' }]}
                     {...internalCommonProps}
                 >
-                    <Select onSelect={(value: CredentialsType) => onChangeCredentialsType(value)}>
+                    <Select disabled={isLakeFS} onSelect={(value: CredentialsType) => onChangeCredentialsType(value)}>
                         <Select.Option value={CredentialsType.KEY_SECRET_KEY_PAIR}>
                             Key id and secret access key pair
                         </Select.Option>
@@ -526,17 +542,44 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
                 {credentialsBlock()}
                 <Form.Item
                     label='Endpoint URL'
-                    help='You can specify an endpoint for your storage when using an S3-compatible cloud storage API'
+                    help={isLakeFS ? undefined :
+                        'You can specify an endpoint for your storage when using an S3-compatible cloud storage API'}
+                    rules={isLakeFS ? [{ required: true, message: 'Specify the lakeFS endpoint URL' }] : []}
                     name='endpoint_url'
                     {...internalCommonProps}
                 >
-                    <Input />
+                    <Input disabled={pinnedSource} />
                 </Form.Item>
-                <S3Region
-                    selectedRegion={selectedRegion}
-                    onSelectRegion={onSelectRegion}
-                    internalCommonProps={internalCommonProps}
-                />
+                {isLakeFS ? (
+                    <>
+                        <Form.Item label='Role' name='role' rules={[{ required: true }]} {...internalCommonProps}>
+                            <Select disabled={!!cloudStorage}>
+                                <Select.Option value='source'>Source snapshot</Select.Option>
+                                <Select.Option value='publication'>Publication target</Select.Option>
+                            </Select>
+                        </Form.Item>
+                        <Form.Item
+                            label='Reference'
+                            name='ref'
+                            rules={[{ required: true, message: 'Specify a lakeFS reference' }]}
+                            extra='Use a branch, tag or commit for a source snapshot. Publication requires a branch.'
+                            {...internalCommonProps}
+                        >
+                            <Input disabled={pinnedSource} />
+                        </Form.Item>
+                        {pinnedSource && (
+                            <Form.Item label='Resolved commit' {...internalCommonProps}>
+                                <Input value={cloudStorage.resolvedCommit} readOnly />
+                            </Form.Item>
+                        )}
+                    </>
+                ) : (
+                    <S3Region
+                        selectedRegion={selectedRegion}
+                        onSelectRegion={onSelectRegion}
+                        internalCommonProps={internalCommonProps}
+                    />
+                )}
             </>
         );
     };
@@ -650,10 +693,12 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
                     disabled={!!cloudStorage}
                     onSelect={(value: ProviderType) => {
                         setProviderType(value);
-                        setCredentialsType(null);
-                        form.resetFields(['credentials_type']);
+                        const credentials = value === ProviderType.LAKEFS ? CredentialsType.KEY_SECRET_KEY_PAIR : null;
+                        setCredentialsType(credentials);
+                        form.setFieldsValue({ credentials_type: credentials, role: 'source' });
                     }}
                 >
+                    <Select.Option value={ProviderType.LAKEFS}>lakeFS</Select.Option>
                     <Select.Option value={ProviderType.AWS_S3_BUCKET}>
                         <span className='cvat-cloud-storage-select-provider'>
                             <S3Provider />
@@ -674,7 +719,7 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
                     </Select.Option>
                 </Select>
             </Form.Item>
-            {providerType === ProviderType.AWS_S3_BUCKET && awsS3Configuration()}
+            {(providerType === ProviderType.AWS_S3_BUCKET || isLakeFS) && s3CompatibleConfiguration()}
             {providerType === ProviderType.AZURE_CONTAINER && azureBlobStorageConfiguration()}
             {providerType === ProviderType.GOOGLE_CLOUD_STORAGE && googleCloudStorageConfiguration()}
             <Form.Item
@@ -686,7 +731,7 @@ export default function CreateCloudStorageForm(props: Props): JSX.Element {
                 )}
                 name='prefix'
             >
-                <Input />
+                <Input disabled={pinnedSource} />
             </Form.Item>
             <ManifestsManager form={form} manifestNames={manifestNames} setManifestNames={setManifestNames} />
             <Row justify='end'>

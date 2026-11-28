@@ -565,6 +565,7 @@ def get_cloud_storage_client(
     credentials: Credentials,
     specific_attributes: dict[str, Any],
     is_trusted: bool = False,
+    resolved_commit: str | None = None,
 ):
     instance = None
     if cloud_provider == CloudProviderChoice.AMAZON_S3:
@@ -576,6 +577,16 @@ def get_cloud_storage_client(
             region=specific_attributes.get("region"),
             endpoint_url=specific_attributes.get("endpoint_url"),
             prefix=specific_attributes.get("prefix"),
+            is_trusted=is_trusted,
+        )
+    elif cloud_provider == CloudProviderChoice.LAKEFS:
+        from .lakefs import LakeFSStorageClient
+
+        instance = LakeFSStorageClient(
+            resource,
+            credentials,
+            specific_attributes,
+            resolved_commit=resolved_commit,
             is_trusted=is_trusted,
         )
     elif cloud_provider == CloudProviderChoice.AZURE_BLOB_STORAGE:

@@ -36,11 +36,14 @@ def _export_common(
     save_images: bool = False,
     **kwargs,
 ):
+    export_yolo_directory(temp_dir, instance_data, format_name, save_images=save_images, **kwargs)
+    make_zip_archive(temp_dir, dst_file)
+
+
+def export_yolo_directory(temp_dir, instance_data, format_name, *, save_images=False, **kwargs):
     with GetCVATDataExtractor(instance_data, include_images=save_images) as extractor:
         dataset = StreamDataset.from_extractors(extractor, env=dm_env)
         dataset.export(temp_dir, format_name, save_media=save_images, **kwargs)
-
-    make_zip_archive(temp_dir, dst_file)
 
 
 @exporter(name="YOLO", ext="ZIP", version="1.1")

@@ -551,6 +551,7 @@ paths:
           type: string
           enum:
           - AWS_S3_BUCKET
+          - LAKEFS
           - AZURE_CONTAINER
           - GOOGLE_CLOUD_STORAGE
       - name: resource
@@ -4249,6 +4250,14 @@ paths:
         description: A unique integer value identifying this project.
         required: true
       - in: query
+        name: layout
+        schema:
+          type: string
+          enum:
+          - archive
+          - files
+        description: Publish a plain YOLO dataset to a lakeFS publication storage.
+      - in: query
         name: location
         schema:
           type: string
@@ -4256,6 +4265,12 @@ paths:
           - cloud_storage
           - local
         description: Where need to save downloaded dataset
+      - in: query
+        name: publication_id
+        schema:
+          type: string
+          format: uuid
+        description: Client-generated retry token for a plain-file publication.
       - in: query
         name: save_images
         schema:
@@ -6555,6 +6570,14 @@ paths:
         description: A unique integer value identifying this task.
         required: true
       - in: query
+        name: layout
+        schema:
+          type: string
+          enum:
+          - archive
+          - files
+        description: Publish a plain YOLO dataset to a lakeFS publication storage.
+      - in: query
         name: location
         schema:
           type: string
@@ -6562,6 +6585,12 @@ paths:
           - cloud_storage
           - local
         description: Where need to save downloaded dataset
+      - in: query
+        name: publication_id
+        schema:
+          type: string
+          format: uuid
+        description: Client-generated retry token for a plain-file publication.
       - in: query
         name: save_images
         schema:
@@ -8018,6 +8047,11 @@ components:
         id:
           type: integer
           readOnly: true
+        resolved_commit:
+          type: string
+          readOnly: true
+          nullable: true
+          maxLength: 64
         owner:
           allOf:
           - $ref: '#/components/schemas/BasicUser'
@@ -9870,6 +9904,16 @@ components:
         contact: {}
       required:
       - slug
+    OutcomeEnum:
+      enum:
+      - published
+      - unchanged
+      - nothing_eligible
+      type: string
+      description: |-
+        * `published` - published
+        * `unchanged` - unchanged
+        * `nothing_eligible` - nothing_eligible
     PaginatedAccessTokenReadList:
       type: object
       required:
@@ -11143,13 +11187,31 @@ components:
     ProviderTypeEnum:
       enum:
       - AWS_S3_BUCKET
+      - LAKEFS
       - AZURE_CONTAINER
       - GOOGLE_CLOUD_STORAGE
       type: string
       description: |-
         * `AWS_S3_BUCKET` - Amazon S3
+        * `LAKEFS` - lakeFS
         * `AZURE_CONTAINER` - Azure Blob Storage
         * `GOOGLE_CLOUD_STORAGE` - Google Cloud Storage
+    PublicationResult:
+      type: object
+      properties:
+        outcome:
+          $ref: '#/components/schemas/OutcomeEnum'
+        commit_id:
+          type: string
+          nullable: true
+        skipped_task_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - commit_id
+      - outcome
+      - skipped_task_ids
     QualityPointSizeBase:
       enum:
       - image_size
@@ -12426,6 +12488,8 @@ components:
     Request:
       type: object
       properties:
+        publication_result:
+          $ref: '#/components/schemas/PublicationResult'
         status:
           $ref: '#/components/schemas/RequestStatus'
         message:
@@ -12502,6 +12566,9 @@ components:
         lightweight:
           type: boolean
           nullable: true
+        publication_id:
+          type: string
+          format: uuid
       required:
       - target
       - type
