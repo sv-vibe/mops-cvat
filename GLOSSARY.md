@@ -17,3 +17,7 @@
 **Published dataset version** — The images, labels, class mapping and split membership visible together at a particular publication repository commit.
 
 **Reannotation** — Revising labels for a source image already present in a dataset. The image retains its established dataset path across CVAT tasks.
+
+**Dataset structure** — The class-ID mapping and the assignment of images to training and validation splits. CVAT owns these parts of the published dataset.
+
+**Acceptance** — The task-level publication requirement that the relevant annotation work has completed CVAT’s acceptance stage.

@@ -4,6 +4,8 @@
 
 Use two lakeFS repositories. CVAT is the only writer to its working repository. Tasks select committed images through the existing CVAT storage workflow and retain their input commit. CVAT and external annotation tools publish label edits through lakeFS in the dataset repository. A successful publication exposes a complete Ultralytics YOLO Detection dataset as plain files in one commit.
 
+Only tasks that have completed acceptance are eligible for plain-file YOLO publication. The task is the unit of acceptance, including images with zero boxes. Creating or reopening a reannotation task does not fetch labels from the publication repository. Users who want external corrections in CVAT upload them through the existing annotation import workflow.
+
 Keep one physical copy of each original image. Where the originals already live in durable, immutable external object storage, expose them in both repositories by reference. Their retention must cover every task and published version that uses them. Verify sharing by physical address as well as checksum. Independent uploads can have identical checksums.
 
 ## Stable image and label paths
@@ -14,9 +16,9 @@ CVAT's project exporter calls `mangle_image_name` while assembling frames from m
 
 ## Per-image publication
 
-Each image has one label file containing the complete annotation for that image. The latest successful publication that edits that image wins. Preserve the other writer's previous version in commit history. Keep the dataset's numeric class mapping and split assignments stable across exports.
+Each image has one label file containing the complete annotation for that image. The latest successful publication that edits that image wins. Preserve the other writer's previous version in commit history. CVAT owns the class-ID mapping and train/validation split membership. External tools may edit per-image labels. If a destination commit changes the class mapping or moves an image between splits outside CVAT, pause before publishing any files and report the difference for reconciliation.
 
-For repeat exports, determine each task's changed images against its own last published or imported annotation state. Comparing a stale task to the current output branch would misclassify external edits as CVAT edits. Opening a reannotation task or retrying a completed export must not publish stale labels. Clearing the final box on an edited image explicitly removes its previous labels. A new task with untouched frames must not clear those frames. Record completed publications so a retry after a lost response does not replay an old edit.
+For repeat exports, determine each task's changed images against the task’s own last published CVAT annotation state. A manual upload changes the task’s annotations through the ordinary import workflow. It does not establish a lakeFS publication baseline or advance the record of what CVAT published. Comparing a stale task to the current output branch would misclassify external edits as CVAT edits. Opening a reannotation task or retrying a completed export must not publish stale labels. Clearing the final box on an edited image explicitly removes its previous labels. A new task with untouched frames must not clear those frames. Record completed publications so a retry after a lost response does not replay an old edit.
 
 For a project-wide export containing multiple edits to one source image, order overlapping edits by recorded annotation revision or an explicit publication order. Project enumeration and task ID do not establish edit order. If the prototype lacks enough history to order overlapping unpublished edits, require an explicit task publication for those images and report the ambiguity before writing.
 
@@ -26,11 +28,12 @@ Use the existing Ultralytics YOLO Detection conversion and publish its file layo
 
 ## Acceptance scenario
 
-1. Create a task for two committed images using the existing CVAT API. Annotate both and publish a dataset readable by a YOLO consumer.
-2. Reannotate the first source image in another task. Give the second image a new label through an external lakeFS commit. Publish the reannotation and verify both edits, one image entry per source, stable filenames, and shared physical image addresses.
+1. Create a task for two committed images using the existing CVAT API. Annotate both. Verify direct plain-file publication is declined while acceptance is incomplete, then complete acceptance and publish a dataset readable by a YOLO consumer.
+2. Reannotate the first source image in another task. Give the second image a new label through an external lakeFS commit. Verify the external edit is visible only in the published dataset until a user uploads it into CVAT. Complete acceptance of the reannotation task, publish, and verify both edits, one image entry per source, stable filenames, and shared physical image addresses.
 3. Edit the same first label from both tools and publish in a known order. Verify the later publication wins and the earlier commit still returns its prior contents. Repeat a completed request after an external edit and verify the retry preserves that edit.
 4. Clear the last box and publish. Verify the image remains in the split with zero boxes, and an unchanged second-task frame retains its external annotations.
 5. Exercise identical basenames in different source directories, a genuine suffixed original, and distinct images with colliding YOLO label paths. Verify correct pairing or an explicit collision error with the last published dataset intact.
+6. Commit an external class-ID reassignment or split change. Verify publication reports the affected entries and leaves the destination commit intact.
 
 ## References
 
