@@ -46,6 +46,7 @@ from cvat.apps.engine.cloud_provider import (
     get_cloud_storage_client,
 )
 from cvat.apps.engine.exceptions import CloudStorageMissingError
+from cvat.apps.engine.lakefs import normalize_origin
 from cvat.apps.engine.lakefs import validate_attributes as validate_lakefs_attributes
 from cvat.apps.engine.log import ServerLogManager
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
@@ -3783,7 +3784,8 @@ class DataMetaWriteSerializer(serializers.ModelSerializer):
                 instance.check_cloud_storage_identity(storage)
             except CloudStorageMissingError as exc:
                 raise serializers.ValidationError({"cloud_storage_id": str(exc)}) from exc
-            validated_data["lakefs_source"] = storage.lakefs_source_identity
+        if "deleted_frames" in validated_data:
+            instance.record_frame_deletions(validated_data["deleted_frames"])
         instance = super().update(instance, validated_data)
         db_task = models.Task.objects.filter(data=instance).first()
         if validated_data.get("cloud_storage_id"):
@@ -3806,7 +3808,7 @@ class JobDataMetaWriteSerializer(serializers.ModelSerializer):
     def update(self, instance: models.Job, validated_data: dict[str, Any]) -> models.Job:
         db_segment = instance.segment
         db_task = db_segment.task
-        db_data = db_task.require_data()
+        db_data = models.Data.objects.select_for_update().get(pk=db_task.require_data().pk)
 
         deleted_frames = validated_data["deleted_frames"]
 
@@ -3865,8 +3867,9 @@ class JobDataMetaWriteSerializer(serializers.ModelSerializer):
             db_data.validation_layout.save(update_fields=["disabled_frames"])
 
         if updated_deleted_task_frames is not None:
+            db_data.record_frame_deletions(updated_deleted_task_frames)
             db_data.deleted_frames = updated_deleted_task_frames
-            db_data.save(update_fields=["deleted_frames"])
+            db_data.save(update_fields=["deleted_frames", "deletion_generations"])
 
         db_task.touch()
         if db_task.project:
@@ -4485,6 +4488,16 @@ class CloudStorageWriteSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {
                             "specific_attributes": "Register a new attachment to select a different lakeFS snapshot or role."
+                        }
+                    )
+                if (
+                    normalize_origin(original["endpoint_url"])
+                    != normalize_origin(attributes["endpoint_url"])
+                    and not {"key", "secret_key"} <= attrs.keys()
+                ):
+                    raise serializers.ValidationError(
+                        {
+                            "credentials": "Supply the key and secret key for the new lakeFS endpoint."
                         }
                     )
             if (

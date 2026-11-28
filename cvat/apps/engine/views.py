@@ -1445,7 +1445,7 @@ class TaskViewSet(
                     self._object.data.save(update_fields=["storage"])
                 if db_data.cloud_storage:
                     try:
-                        db_data.check_cloud_storage_identity(db_data.cloud_storage)
+                        db_data.check_cloud_storage_identity(db_data.cloud_storage, initial=True)
                     except CloudStorageMissingError as exc:
                         raise ValidationError({"cloud_storage_id": str(exc)}) from exc
                     db_data.lakefs_source = db_data.cloud_storage.lakefs_source_identity

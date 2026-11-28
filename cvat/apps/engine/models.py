@@ -492,6 +492,8 @@ class Data(models.Model):
     stop_frame = models.PositiveIntegerField(default=0)
     frame_filter = models.CharField(max_length=256, default="", blank=True)
     deleted_frames = IntArrayField(store_sorted=True, unique_values=True)
+    deletion_generations = models.JSONField(default=dict, blank=True)
+
     validation_layout: db_utils.MaybeUndefined[ValidationLayout]
 
     # Media descriptors
@@ -543,6 +545,17 @@ class Data(models.Model):
 
     class Meta:
         default_permissions = ()
+
+    def record_frame_deletions(self, new_frames):
+        """Called with the data row locked. Legacy deleted frames start at generation one."""
+        previous = set(self.deleted_frames)
+        generations = self.deletion_generations.copy()
+        for frame in previous:
+            generations.setdefault(str(frame), 1)
+        for frame in set(new_frames) - previous:
+            key = str(frame)
+            generations[key] = generations.get(key, 0) + 1
+        self.deletion_generations = generations
 
     def get_frame_step(self):
         match = re.search(r"step\s*=\s*([1-9]\d*)", self.frame_filter)
@@ -637,8 +650,10 @@ class Data(models.Model):
                 PurePath(f.path) for f in self.related_files.all()
             ]
 
-    def check_cloud_storage_identity(self, storage: CloudStorage) -> None:
+    def check_cloud_storage_identity(self, storage: CloudStorage, *, initial=False) -> None:
         identity = storage.lakefs_source_identity
+        if not self.lakefs_source and identity and not initial:
+            raise CloudStorageMissingError("Task media was not ingested from a pinned lakeFS source")
         if self.lakefs_source and self.lakefs_source != identity:
             raise CloudStorageMissingError(
                 "The attachment does not match the task's pinned lakeFS source"
@@ -1891,3 +1906,21 @@ class RequestSubresource(TextChoices):
     ANNOTATIONS = "annotations"
     DATASET = "dataset"
     BACKUP = "backup"
+
+
+class LakeFSDataset(models.Model):
+    # One serialized ownership ledger per canonical endpoint, repository, branch and root.
+    key = models.CharField(max_length=64, unique=True)
+    identity = models.JSONField()
+    state = models.JSONField(default=dict)
+
+
+class LakeFSPublication(models.Model):
+    id = models.UUIDField(primary_key=True)
+    destination = models.ForeignKey(LakeFSDataset, on_delete=models.PROTECT)
+    request = models.JSONField()
+    created = models.DateTimeField(auto_now_add=True)
+    snapshot = models.JSONField(null=True)
+    base = models.CharField(max_length=128, blank=True)
+    branches = models.JSONField(default=list)
+    result = models.JSONField(null=True)

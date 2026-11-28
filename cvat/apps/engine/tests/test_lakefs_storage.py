@@ -70,6 +70,22 @@ class LakeFSStorageTest(SimpleTestCase):
             instance.fields.pop("manifests")
             self.assertNotIn("resolved_commit", instance.data)
 
+    def test_publication_endpoint_change_requires_credentials_for_the_new_origin(self):
+        storage = self.storage(role="publication")
+        update = {
+            "specific_attributes": "endpoint_url=https://other.example&role=publication&ref=main"
+        }
+        for partial_pair in ({}, {"key": "other"}, {"secret_key": "other"}):
+            with self.subTest(partial_pair=partial_pair):
+                serializer = CloudStorageWriteSerializer(
+                    storage, data={**update, **partial_pair}, partial=True
+                )
+                self.assertFalse(serializer.is_valid())
+        serializer = CloudStorageWriteSerializer(
+            storage, data={**update, "key": "other", "secret_key": "other"}, partial=True
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
     def test_read_only_publication_credentials_do_not_advertise_writes(self):
         client = self.storage(role="publication").get_client()
         forbidden = requests.Response()
@@ -89,6 +105,13 @@ class LakeFSStorageTest(SimpleTestCase):
                 self.assertRaises(ValidationError),
             ):
                 DataMetaWriteSerializer(instance=data).validate_cloud_storage_id(3)
+
+    def test_existing_local_task_cannot_acquire_an_unverified_source_pin(self):
+        with (
+            patch.object(models.CloudStorage.objects, "get", return_value=self.storage()),
+            self.assertRaisesRegex(ValidationError, "not ingested"),
+        ):
+            DataMetaWriteSerializer(instance=models.Data()).validate_cloud_storage_id(3)
 
     def test_source_registration_rejects_unsafe_endpoints_and_reserved_refs(self):
         for attrs in (

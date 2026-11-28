@@ -861,3 +861,17 @@ USER_LAST_ACTIVITY_UPDATE_MIN_INTERVAL = timedelta(days=1)
 
 # Health check settings
 HEALTH_CHECK = {"DISK_USAGE_MAX": int(os.getenv("CVAT_HEALTH_DISK_USAGE_MAX", 90))}
+
+# Durable external object namespaces shared by working and published lakeFS repositories.
+CVAT_LAKEFS_ORIGINALS_PREFIXES = [
+    prefix.strip()
+    for prefix in os.getenv("CVAT_LAKEFS_ORIGINALS_PREFIXES", "").split(",")
+    if prefix.strip()
+]
+
+# Additional trusted lakeFS servers whose pinned sources can be imported by a publication server.
+CVAT_LAKEFS_SOURCE_ENDPOINTS = [
+    origin.strip()
+    for origin in os.getenv("CVAT_LAKEFS_SOURCE_ENDPOINTS", "").split(",")
+    if origin.strip()
+]
