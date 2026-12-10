@@ -1,0 +1,21 @@
+# Feature decisions
+
+Recorded from mops-cvat on `develop` at [24306db2881a](https://github.com/sv-vibe/mops-cvat/tree/24306db2881a5d0547c6746e6438ea8c0ee59978), based on CVAT Community v2.74.1. The first six decisions cover the Community feature families in this source tree. The remaining records cover fork behavior. The [current verification plan](../plans/current.md) gives one acceptance scenario per decision.
+
+| Decision | Implemented features |
+| --- | --- |
+| [0002 Scope collaborative work to organizations](0002-scope-work-to-organizations.md) | Account registration, authentication, password recovery, access tokens, organization membership, invitations, assignees and issue threads. |
+| [0003 Use the job as the unit of annotation](0003-edit-annotations-in-jobs.md) | Projects, tasks, jobs, labels, attributes, guides and assets, assignments, filtering, 2D drawing and tracking, masks, skeletons, 3D cuboids, audio intervals, playback and editor workspaces. |
+| [0004 Queue media processing and dataset transfers](0004-queue-media-and-dataset-transfers.md) | Media selection, uploads and resumable transfer, manifests, frame/chunk retrieval and caching, cloud storage, dataset import/export, backups and request history. |
+| [0005 Compare or merge annotations at job boundaries](0005-compare-and-merge-job-annotations.md) | Manual review, ground truth, validation sets, quality settings and requirements, comparison reports, conflicts, consensus replicas and merge. |
+| [0006 Expose annotation workflows through the API and model interfaces](0006-expose-client-and-model-interfaces.md) | REST and OpenAPI, browser API bindings, Python SDK and CLI, dataset access, PyTorch, automatic annotation and interactive model tools. |
+| [0007 Deliver events independently of annotation storage](0007-separate-events-from-annotation-state.md) | Client/server events, audit export, optional Grafana analytics and access, webhook configuration, event filters, delivery history and redelivery. |
+| [0008 Pin lakeFS source media to a committed revision](0008-pin-lakefs-source-media.md) | Cloud storage registration, source browsing and task creation, prefixes and manifests, retained commit, pinned backup, target storage selection. |
+| [0009 Publish YOLO changes by stable source image](0009-publish-yolo-per-source-image.md) | Ultralytics YOLO Detection export for tasks and projects, class mapping and splits, blank and deleted frames, shared original addresses, label reannotation and skipped task reporting. |
+| [0010 Confirm each publication against destination history](0010-confirm-publication-against-destination-history.md) | Concurrent exports, idempotent retry, destination drift, guarded merge, failure recovery, unchanged and nothing-eligible results, request history. |
+| [0011 Package a matched server, UI and chart set for Kubernetes](0011-package-cvat-for-kubernetes.md) | Public and mirrored builds, offline transfer, ingress and persistent storage, stock Grafana analytics, optional Nuclio, Helm deployment, upgrade and rollback. |
+| [0012 Run the acceptance-triggered publication demo in its own Compose project](0012-isolate-the-acceptance-demo.md) | Repeatable setup and fill, closed-site mirrors and credentials, acceptance watcher, rearming, visible commit diff and verification. |
+
+The [Community model matrix](../../site/content/en/docs/annotation/auto-annotation/ai-models.md) identifies deployment-specific support. The [application route registry](../../cvat/urls.py) and [engine resource routes](../../cvat/apps/engine/urls.py) identify the shipped server interfaces. The [upstream client feature guide](../../site/content/en/docs) also describes other CVAT editions. Per-user prompt preferences are implemented in the [growth resource](../../cvat/apps/growth/views.py) and exercised by the [growth API tests](../../tests/python/rest_api/test_growth.py).
+
+The historical [ADR 0001](0001-publish-yolo-labels-per-image.md) is superseded by [ADR 0008](0008-pin-lakefs-source-media.md), [ADR 0009](0009-publish-yolo-per-source-image.md), [ADR 0010](0010-confirm-publication-against-destination-history.md). See the [replacement map](../plans/current.md#superseded-records) for the corresponding implementation plans.
