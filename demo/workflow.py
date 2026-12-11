@@ -310,11 +310,11 @@ def auto_export():
                 rq = publish(config["prepared"], config["target"], receipt["token"])
                 print(f"Accepted job {config['job']}, submitted export {rq}", flush=True)
                 result = wait_cvat(rq)["publication_result"]
-                if result["outcome"] != "published":
+                if result["outcome"] not in {"published", "unchanged"}:
                     raise RuntimeError(f"Automatic export ended with {result['outcome']}")
-                receipt.update(request=rq, commit=result["commit_id"])
+                receipt.update(request=rq, commit=result["commit_id"], outcome=result["outcome"])
                 save_receipt(receipt)
-                print(f"Published {result['commit_id']}", flush=True)
+                print(f"Export {result['outcome']}: {result['commit_id']}", flush=True)
         time.sleep(2)
 
 
