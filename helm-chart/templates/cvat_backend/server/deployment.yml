@@ -126,7 +126,7 @@ spec:
             runAsGroup: {{ . }}
             {{- end }}
       initContainers:
-      {{- include "cvat.backend.initContainers" . | nindent 8 }}
+      {{- include "cvat.backend.initContainers" (dict "backend" .Values.cvat.backend "component" $localValues) | nindent 8 }}
       {{- with merge $localValues.affinity .Values.cvat.backend.affinity }}
       affinity:
       {{- toYaml . | nindent 8 }}

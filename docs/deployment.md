@@ -2,7 +2,21 @@
 
 Start a fresh CVAT v2.74.1 installation with its own PostgreSQL database and backend data volume. Subsequent packaging revisions use the same Helm release, namespace, database and PVC. The commands below run from the repository root. Supply the namespace, registry, storage classes, ingress host and secrets for the target environment in your deployment repository.
 
-The local release workflow uses the build scripts and Helm charts below. CVAT upstream's GitHub publishing and scheduled workflows are present on the pristine `main` branch only.
+The upstream baseline is [CVAT v2.74.1](https://github.com/cvat-ai/cvat/tree/v2.74.1). For development, clone the published fork branch:
+
+```bash
+git clone --branch develop https://github.com/sv-vibe/mops-cvat.git
+cd mops-cvat
+```
+
+The fork has yet to publish its first production tag. The owner selects a published `develop` revision and approves the release cut. Maintainers put that revision's tree on `release`, exclude `local/`, verify the tree against the selected commit, then publish the release branch and an annotated stage tag together. After the first cut, use the owner-approved tag from the release announcement for both images:
+
+```bash
+git fetch origin --tags
+git tag --list 'v2.74.1.*'
+: "${STAGE:?Set STAGE to the approved annotated release tag}"
+test "$(git cat-file -t "refs/tags/$STAGE")" = tag && git switch --detach "refs/tags/$STAGE"
+```
 
 ## Build and transfer
 
@@ -53,7 +67,7 @@ imageTagsGuard:
 
 - Provide a storage class supporting the backend claim's configured access mode, ReadWriteMany by default. The server and workers share uploaded media. Configure storage for PostgreSQL, Redis, kvrocks and ClickHouse where enabled. An external PostgreSQL instance can host the dedicated CVAT database. For a custom bundled Redis service name set `cvat.backend.redisInmemHostOverride`. External Redis uses `redis.external.host` with `redis.enabled: false`.
 - Use site credentials for PostgreSQL, Redis, kvrocks and ClickHouse. Keep the CVAT and ClickHouse credentials in agreement. For a private registry configure the chart's `imagePullSecrets`, the subcharts' `global.imagePullSecrets` and Vector's `vector.image.pullSecrets` as applicable.
-- Set ingress hostname, class, TLS and the associated secret. The chart supports `ingress.redirectPaths` and creating a TLS secret through `ingress.tlsSecret.create`. Set `cvat.backend.runAsUser`, `runAsGroup` and `permissionFix.commandOverride` if required by the volume. Preserve `cvat.opa.serviceName` and `cvat.kvrocks.defaultStorage.pvcTierLabel` when your environment relies on specific names or labels.
+- Set ingress hostname, class, TLS and the associated secret. The chart supports `ingress.redirectPaths` and creating a TLS secret through `ingress.tlsSecret.create`. Set `cvat.backend.runAsUser`, `runAsGroup` and `permissionFix.commandOverride` if required by the volume. The permission init container uses the common backend mounts and the extra mounts of its own server or worker. Preserve `cvat.opa.serviceName` and `cvat.kvrocks.defaultStorage.pvcTierLabel` when your environment relies on specific names or labels.
 - Stock analytics uses Vector, ClickHouse and Grafana. When using a custom Vector service port, direct that service port to container port 8282. For a deployment without analytics, set both `analytics.enabled` and `clickhouse.enabled` to false. With analytics enabled, provision the Grafana ClickHouse datasource plugin from a reachable location, set `grafana.grafana.ini.server.root_url` to the public URL ending in `/analytics` (the YAML key under `grafana` is literally `grafana.ini`), protect the Grafana ingress with authentication, and verify anonymous visitors cannot open it. If using the chart's ClickHouse bootstrap Secret, point `clickhouse.initdbScriptsSecret` at `analytics.clickhouseInit.secretName`.
 - Mirror each image used by the rendered release, including init containers, workers and subcharts. Locked dependency archives in `helm-chart/charts/` allow Helm to render and install the chart offline. A closed network still needs its internal image registry and any configured plugin downloads.
 

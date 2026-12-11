@@ -204,8 +204,8 @@ Service name is release-redis-master for replication architecture and if Sentine
 {{- end }}
 
 {{- define "cvat.backend.initContainers" -}}
-{{- $localValues := .Values.cvat.backend.server }}
-{{- $fix := .Values.cvat.backend.permissionFix -}}
+{{- $localValues := .component }}
+{{- $fix := .backend.permissionFix -}}
 {{- if $fix.enabled -}}
 {{- if and (not $fix.commandOverride) (not $fix.paths) -}}
 {{- fail "cvat.backend.permissionFix is enabled but sets neither paths nor commandOverride, so it would run chmod with no operand" -}}
@@ -220,12 +220,12 @@ Service name is release-redis-master for replication architecture and if Sentine
   command:
   {{- toYaml (concat (list "/bin/chmod" "-R" "777") $fix.paths) | nindent 2 }}
   {{- end }}
-  {{- with merge $localValues.resources .Values.cvat.backend.resources }}
+  {{- with merge (deepCopy $localValues.resources) .backend.resources }}
   resources:
   {{- toYaml . | nindent 3 }}
   {{- end }}
   volumeMounts:
-  {{- if .Values.cvat.backend.defaultStorage.enabled }}
+  {{- if .backend.defaultStorage.enabled }}
     - mountPath: /home/django/data
       name: cvat-backend-data
       subPath: data
@@ -236,7 +236,7 @@ Service name is release-redis-master for replication architecture and if Sentine
       name: cvat-backend-data
       subPath: logs
   {{- end }}
-  {{- with concat .Values.cvat.backend.additionalVolumeMounts $localValues.additionalVolumeMounts }}
+  {{- with concat .backend.additionalVolumeMounts $localValues.additionalVolumeMounts }}
   {{- toYaml . | nindent 4 }}
   {{- end }}
 {{- end }}
