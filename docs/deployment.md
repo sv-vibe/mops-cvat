@@ -2,7 +2,21 @@
 
 Start a fresh CVAT v2.74.1 installation with its own PostgreSQL database and backend data volume. Subsequent packaging revisions use the same Helm release, namespace, database and PVC. The commands below run from the repository root. Supply the namespace, registry, storage classes, ingress host and secrets for the target environment in your deployment repository.
 
-The local release workflow uses the build scripts and Helm charts below. CVAT upstream's GitHub publishing and scheduled workflows are present on the pristine `main` branch only.
+The upstream baseline is [CVAT v2.74.1](https://github.com/cvat-ai/cvat/tree/v2.74.1). For development, clone the published fork branch:
+
+```bash
+git clone --branch develop https://github.com/sv-vibe/mops-cvat.git
+cd mops-cvat
+```
+
+The fork has yet to publish its first production tag. The owner selects a published `develop` revision and approves the release cut. Maintainers put that revision's tree on `release`, exclude `local/`, verify the tree against the selected commit, then publish the release branch and an annotated stage tag together. After the first cut, use the owner-approved tag from the release announcement for both images:
+
+```bash
+git fetch origin --tags
+git tag --list 'v2.74.1.*'
+: "${STAGE:?Set STAGE to the approved annotated release tag}"
+test "$(git cat-file -t "refs/tags/$STAGE")" = tag && git switch --detach "refs/tags/$STAGE"
+```
 
 ## Build and transfer
 
