@@ -142,18 +142,13 @@ class EligibilityTest(TestCase):
         from cvat.apps.engine.models import Job
 
         Job.objects.create(segment=self.segment, stage="acceptance", state="completed")
-        with patch.object(publisher, "capture_task", side_effect=ValueError("invalid annotation")):
-            with self.assertRaisesRegex(ValueError, "invalid annotation"):
-                api_client = Mock()
-                api_client.api.request.return_value.json.return_value = {
-                    "storage_namespace": "s3://repo/data"
-                }
-                publisher.capture(self.op, api_client)
+        with (
+            patch.object(publisher, "capture_task", side_effect=ValueError("invalid annotation")),
+            self.assertRaisesRegex(ValueError, "invalid annotation"),
+        ):
+            api_client = Mock()
+            api_client.api.request.return_value.json.return_value = {
+                "storage_namespace": "s3://repo/data"
+            }
+            publisher.capture(self.op, api_client)
         self.assertIsNone(self.op.snapshot)
-
-
-class DestinationStructureTest(TestCase):
-    def test_last_test_image_removal_preserves_empty_split(self):
-        files = publisher.structure({"entries": {"camera": {"split": "test", "present": False}}})
-        self.assertEqual(files["test.txt"], "")
-        self.assertIn("test: test.txt", files["data.yaml"])

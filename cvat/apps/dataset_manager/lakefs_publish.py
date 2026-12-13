@@ -10,17 +10,23 @@ from urllib.parse import quote
 from uuid import uuid4
 
 import requests
-import yaml
 from django.conf import settings
 from django.db import OperationalError, connection, transaction
 
+from cvat.apps.dataset_manager.lakefs_policy import (
+    OPERATION_KEY,
+    adoption_state,
+    confirmed_publication,
+    expected_splits,
+    planned_changes,
+    verify_split,
+)
 from cvat.apps.dataset_manager.lakefs_yolo import PublicationError, capture_task, plan_changes
 from cvat.apps.dataset_manager.task import TaskAnnotation
 from cvat.apps.engine.lakefs import normalize_origin
 from cvat.apps.engine.models import CloudStorage, LakeFSDataset, LakeFSPublication, Task
 
 log = logging.getLogger(__name__)
-OPERATION_KEY = "cvat-publication-id"
 
 GUARD_PATH = "_lakefs_actions/cvat-yolo-publish.yaml"
 GUARD_ERROR = "CVAT_PUBLISH_HEAD_CHANGED"
@@ -98,7 +104,7 @@ def destination_identity(storage):
 def register(publication_id, storage, *, target, target_id, user_id):
     identity = destination_identity(storage)
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    binding = dict(storage=storage.pk, target=target, target_id=target_id, user_id=user_id)
+    binding = {"storage": storage.pk, "target": target, "target_id": target_id, "user_id": user_id}
     with transaction.atomic():
         destination, _ = LakeFSDataset.objects.get_or_create(
             key=key, defaults={"identity": identity}
@@ -166,21 +172,6 @@ def capture(op, client):
     return plan
 
 
-def structure(state):
-    splits = {"train": [], "val": []}
-    for entry in state.get("entries", {}).values():
-        members = splits.setdefault(entry["split"], [])
-        if entry["present"]:
-            members.append("./" + entry["image"])
-    config = {"names": dict(enumerate(state.get("classes", [])))}
-    files = {}
-    for name, paths in splits.items():
-        config[name] = name + ".txt"
-        files[name + ".txt"] = "".join(path + "\n" for path in sorted(paths))
-    files["data.yaml"] = yaml.safe_dump(config, allow_unicode=True, sort_keys=False)
-    return files
-
-
 def missing_ok(call, *args, **kwargs):
     try:
         return call(*args, **kwargs)
@@ -239,65 +230,16 @@ class RepositoryTree:
                 raise PublicationError(f"Prepared object changed at {path}")
 
     def verify_adoption(self, head, objects, state):
-        # Every existing image must have a proven source identity. A first export may
-        # also introduce images and append classes to a compatible populated tree.
-        candidate = deepcopy(state)
-        for entry in candidate["entries"].values():
-            entry["present"] = entry["present"] and entry["image"] in objects
-        config = yaml.safe_load(self.read(head, "data.yaml") or b"")
-        if isinstance(config, dict) and isinstance(config.get("names"), (list, dict)):
-            candidate["classes"] = candidate["classes"][: len(config["names"])]
-        self.verify_structure(head, objects, candidate)
+        config = self.read(head, "data.yaml")
+        candidate = adoption_state(state, objects, config)
+        self._verify_contents(head, objects, candidate, config)
 
     def verify_structure(self, ref, objects, state):
-        images = {entry["image"]: entry for entry in state["entries"].values() if entry["present"]}
-        actual_images = {p for p in objects if p.startswith("images/")}
-        if actual_images != images.keys():
-            raise PublicationError(
-                f"External image membership changed: {sorted(actual_images ^ images.keys())}"
-            )
-        for path, entry in images.items():
-            obj = objects[path]
-            if obj["physical_address"] != entry["physical"] or obj["checksum"] != entry["checksum"]:
-                raise PublicationError(f"External image identity changed at {path}")
-        files = structure(state)
-        expected = yaml.safe_load(files["data.yaml"])
-        config = yaml.safe_load(self.read(ref, "data.yaml") or b"") or {}
-        if not isinstance(config, dict):
-            raise PublicationError("Invalid data.yaml in publication root")
-        if config.get("path") == ".":
-            # Datumaro archives explicitly use the current directory as their dataset root.
-            del config["path"]
-        if isinstance(config.get("names"), list):
-            config["names"] = dict(enumerate(config["names"]))
-        # A populated dataset may omit a split which has no images yet.
-        for split in ("train", "val", "test"):
-            if not files.get(split + ".txt") and split not in config:
-                expected.pop(split, None)
-        if config != expected:
-            changes = {
-                key: (expected.get(key), config.get(key))
-                for key in expected.keys() | config.keys()
-                if expected.get(key) != config.get(key)
-            }
-            raise PublicationError(
-                f"External class IDs or split configuration changed in data.yaml: {changes}"
-            )
-        allowed = set(files) | images.keys() | {e["label"] for e in images.values()}
-        if unexpected := objects.keys() - allowed:
-            raise PublicationError(f"Unowned dataset paths: {sorted(unexpected)}")
-        for split in ("train", "val", "test"):
-            if split not in config:
-                continue
-            path = config[split]
-            content = self.read(ref, path)
-            actual = [p.removeprefix("./") for p in (content or b"").decode().splitlines()]
-            expected_paths = [p.removeprefix("./") for p in files[path].splitlines()]
-            if content is None or sorted(actual) != sorted(expected_paths):
-                changed = sorted(set(actual) ^ set(expected_paths))
-                raise PublicationError(
-                    f"External split membership changed at {path}: {changed or 'missing file or duplicate image'}"
-                )
+        self._verify_contents(ref, objects, state, self.read(ref, "data.yaml"))
+
+    def _verify_contents(self, ref, objects, state, config):
+        for path, expected in expected_splits(objects, state, config).items():
+            verify_split(path, self.read(ref, path), expected)
 
     def changes(self, head, previous, plan):
         objects = self.inventory(head)
@@ -308,15 +250,12 @@ class RepositoryTree:
             self.verify_adoption(head, objects, plan["state"])
         elif not plan["state"]["entries"]:
             return {}, set(), {}
-        imports = {p: uri for p, uri in plan["imports"].items() if p not in objects}
-        deletes = set(plan["removals"]) & objects.keys()
-        writes = {}
-        for path, value in (plan["labels"] | structure(plan["state"])).items():
-            if path in plan["labels"] and not value:
-                if path in objects:
-                    deletes.add(path)
-            elif self.read(head, path) != value.encode():
-                writes[path] = value
+        imports, deletes, candidates = planned_changes(objects, plan)
+        writes = {
+            path: value
+            for path, value in candidates.items()
+            if self.read(head, path) != value.encode()
+        }
         return imports, deletes, writes
 
     def apply(self, branch, imports, deletes, writes, message):
@@ -357,25 +296,12 @@ class RepositoryTree:
             self.api.request("POST", f"branches/{branch}/commits", json={"message": message})
 
 
-def find_publication(api, head, op):
-    confirmed = None
+def first_parent_history(api, head, base):
     current = head
-    while current != op.base:
+    while current != base:
         commit = api.request("GET", f"commits/{current}").json()
-        metadata = commit.get("metadata") or {}
-        if (
-            metadata.get(OPERATION_KEY) == str(op.pk)
-            and metadata.get("cvat-confirmation") == op.snapshot["confirmation"]
-            and commit["parents"] == [metadata.get("cvat_expected_base")]
-        ):
-            # Later external commits may copy the original merge metadata.
-            confirmed = current
-        if not commit["parents"]:
-            raise PublicationError(
-                "Publication base is no longer in destination first-parent history"
-            )
+        yield current, commit
         current = commit["parents"][0]
-    return confirmed
 
 
 def prepare(requested):
@@ -437,7 +363,9 @@ def apply_and_confirm(op, branch, *, authorized_request=None):
         target_path = quote(target, safe="")
         tree = RepositoryTree(client, destination.identity[3])
         head = api.head(target)
-        commit = find_publication(api, head, op)
+        commit = confirmed_publication(
+            first_parent_history(api, head, op.base), str(op.pk), op.snapshot["confirmation"]
+        )
         outcome = "published"
         if commit is None:
             dirty = api.request("GET", f"branches/{target_path}/diff", params={"amount": 1}).json()
